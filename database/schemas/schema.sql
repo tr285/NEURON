@@ -1,0 +1,3 @@
+-- Canonical Reference Schema for NEURON (Phase 1)
+-- Generated from database/migrations/001_initial_schema.sql
+-- Do not execute directly; use database.migrator.MigrationRunner.

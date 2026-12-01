@@ -1,0 +1,33 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Frontend
+node_modules/
+apps/desktop/dist/
+apps/desktop/.vite/
+
+# Tauri / Rust
+apps/desktop/src-tauri/target/
+*.dmg
+*.app
+
+# Local Database & Runtime Data
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.sqlite
+logs/
+*.log
+
+# Environment & Secrets
+.env
+.env.local
+.DS_Store

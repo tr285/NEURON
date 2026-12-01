@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/schema.json",
+  "identifier": "default",
+  "description": "Capability for NEURON main and floating Quick Brain windows",
+  "windows": ["main", "floating"],
+  "permissions": [
+    "core:default",
+    "global-shortcut:default"
+  ]
+}
