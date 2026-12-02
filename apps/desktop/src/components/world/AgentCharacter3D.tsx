@@ -5,6 +5,16 @@ import * as THREE from "three";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { WorldAgent, WorldLocation } from "../../lib/types";
 import { findRigBone, retargetClipForRig } from "./animationRetarget";
+import {
+  COLLAB_CHAIR_RADIUS,
+  JOINT_CONSTRAINTS,
+  SEATED_HIP_DROP_Y,
+  WORKSTATION_CHAIR_OFFSET_Z,
+  clampAngle,
+  computeAnimationLodStride,
+  computeFacialTargets,
+  resolveTaskDrivenBehavior,
+} from "./characterIntelligence";
 
 export type WorldQuality = "low" | "balanced" | "ultra";
 
@@ -34,6 +44,7 @@ export interface AgentDiagnostic {
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const _tmpQ = new THREE.Quaternion();
 
 interface AgentCharacter3DProps {
@@ -529,33 +540,54 @@ function RiggedHumanMesh({
     };
   }, [actions, mixer]);
 
-  // Cache key bones for seated posture & behavioral overlays (typing, mouse, reading, talking)
+  // Cache key bones for seated posture, anatomy constraints & behavioral overlays
   const bones = useMemo(() => {
     return {
       hips: findRigBone(cloned, "Hips"),
+      neck: findRigBone(cloned, "Neck"),
       head: findRigBone(cloned, "Head"),
       spine: findRigBone(cloned, "Spine1"),
       leftArm: findRigBone(cloned, "LeftArm"),
       rightArm: findRigBone(cloned, "RightArm"),
       leftForeArm: findRigBone(cloned, "LeftForeArm"),
       rightForeArm: findRigBone(cloned, "RightForeArm"),
+      leftHand: findRigBone(cloned, "LeftHand"),
+      rightHand: findRigBone(cloned, "RightHand"),
       leftUpLeg: findRigBone(cloned, "LeftUpLeg"),
       rightUpLeg: findRigBone(cloned, "RightUpLeg"),
       leftLeg: findRigBone(cloned, "LeftLeg"),
       rightLeg: findRigBone(cloned, "RightLeg"),
+      leftFoot: findRigBone(cloned, "LeftFoot"),
+      rightFoot: findRigBone(cloned, "RightFoot"),
     };
+  }, [cloned]);
+
+  // Cache meshes with facial morph targets (ARKit/Oculus visemes & expressions)
+  const morphMeshes = useMemo(() => {
+    const list: THREE.Mesh[] = [];
+    cloned.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.morphTargetDictionary && mesh.morphTargetInfluences) {
+          list.push(mesh);
+        }
+      }
+    });
+    return list;
   }, [cloned]);
 
   const rootRef = useRef<THREE.Group>(null);
   const modelGroupRef = useRef<THREE.Group>(null);
+  const sitBlendRef = useRef<number>(1);
+  const frameCountRef = useRef<number>(0);
   const angleOffset = (indexOffset / Math.max(1, totalAgents)) * Math.PI * 2;
   const isCollab = targetLocation?.district_type === "collaboration";
 
-  // Align character with their ergonomic workstation chair (-0.82 Z) or conference chair (radius 1.95)
+  // Align character with their ergonomic workstation chair (-0.78 Z) or conference chair (radius 1.95)
   const locX = (targetLocation?.pos_x ?? 0) * 1.8;
   const locZ = (targetLocation?.pos_z ?? 0) * 1.8;
-  const targetX = isCollab ? locX + Math.cos(angleOffset) * 1.95 : locX;
-  const targetZ = isCollab ? locZ + Math.sin(angleOffset) * 1.95 : locZ - 0.82;
+  const targetX = isCollab ? locX + Math.cos(angleOffset) * COLLAB_CHAIR_RADIUS : locX;
+  const targetZ = isCollab ? locZ + Math.sin(angleOffset) * COLLAB_CHAIR_RADIUS : locZ + WORKSTATION_CHAIR_OFFSET_Z;
 
   const switchAnimation = (clipKey: string, timeScale = 1) => {
     const next = actions[clipKey] ?? actions["idle"];
@@ -583,20 +615,23 @@ function RiggedHumanMesh({
     }
 
     if (paused) {
-      // Reset mixer to current time before applying seated pose so bone rotations never accumulate
       const isSoldierPaused = profile.modelPath.includes("Soldier.glb");
       const desiredPausedYaw = isCollab ? Math.atan2(locX - pos.x, locZ - pos.z) : Math.PI;
       rootRef.current.rotation.y = desiredPausedYaw;
       if (agentYawsRef) {
         agentYawsRef.current[agent.id] = desiredPausedYaw;
       }
-      if (modelGroupRef.current) modelGroupRef.current.position.y = -0.34;
+      if (modelGroupRef.current) {
+        modelGroupRef.current.position.y = isSoldierPaused ? 0 : SEATED_HIP_DROP_Y;
+      }
       if (!isSoldierPaused && bones.leftUpLeg && bones.rightUpLeg && bones.leftLeg && bones.rightLeg) {
         mixer.setTime(mixer.time);
-        bones.leftUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, -1.42));
-        bones.rightUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, -1.42));
-        bones.leftLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.42));
-        bones.rightLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.42));
+        bones.leftUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, -1.44));
+        bones.rightUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, -1.44));
+        bones.leftLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.44));
+        bones.rightLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.44));
+        bones.leftFoot?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.04));
+        bones.rightFoot?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.04));
         if (bones.leftArm && bones.rightArm) {
           bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.28));
           bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.28));
@@ -606,6 +641,9 @@ function RiggedHumanMesh({
     }
 
     const t = state.clock.elapsedTime;
+    frameCountRef.current += 1;
+    const camDist = state.camera.position.distanceTo(pos);
+    const lodStride = computeAnimationLodStride(camDist, quality);
 
     // Pairwise collision avoidance steering
     let steerX = 0;
@@ -625,14 +663,25 @@ function RiggedHumanMesh({
     const dx = targetX + steerX - pos.x;
     const dz = targetZ + steerZ - pos.z;
     const dist = Math.hypot(dx, dz);
+    const behavior = resolveTaskDrivenBehavior(agent, dist, isCollab, t + indexOffset * 0.9);
 
     // Determine platform elevation (y = 0.305 on district platform, 0 on campus floor)
     const distFromDistrict = Math.hypot(pos.x - locX, pos.z - locZ);
     const targetGroundY = distFromDistrict < 3.1 ? 0.305 : 0;
     pos.y = THREE.MathUtils.lerp(pos.y, targetGroundY, Math.min(1, delta * 8));
 
-    if (dist > 0.14) {
-      const moveSpeed = 3.4 * speed;
+    // Smooth sit/stand blend (0 = standing, 1 = seated in chair)
+    const isSoldier = profile.modelPath.includes("Soldier.glb");
+    const wantSit = !isSoldier && behavior.shouldSit && dist <= 0.16;
+    sitBlendRef.current = THREE.MathUtils.lerp(
+      sitBlendRef.current,
+      wantSit ? 1 : 0,
+      Math.min(1, delta * 5.5)
+    );
+
+    if (dist > 0.16) {
+      const isRunning = behavior.action === "run";
+      const moveSpeed = (isRunning ? 4.6 : 3.2) * speed;
       const moveStep = Math.min(dist, delta * moveSpeed);
       pos.x += (dx / dist) * moveStep;
       pos.z += (dz / dist) * moveStep;
@@ -644,9 +693,9 @@ function RiggedHumanMesh({
         Math.min(1, delta * 7)
       );
       if (modelGroupRef.current) {
-        modelGroupRef.current.position.y = THREE.MathUtils.lerp(modelGroupRef.current.position.y, 0, Math.min(1, delta * 8));
+        modelGroupRef.current.position.y = SEATED_HIP_DROP_Y * sitBlendRef.current;
       }
-      switchAnimation("walk", Math.max(0.85, speed * 1.05));
+      switchAnimation(isRunning && actions["run"] ? "run" : "walk", Math.max(0.85, speed * (isRunning ? 1.25 : 1.05)));
     } else {
       // Face meeting table center, conversation partner, or workstation monitor (-Z)
       let desiredYaw = Math.PI;
@@ -674,32 +723,35 @@ function RiggedHumanMesh({
         Math.min(1, delta * 6)
       );
       if (modelGroupRef.current) {
-        modelGroupRef.current.position.y = THREE.MathUtils.lerp(modelGroupRef.current.position.y, -0.34, Math.min(1, delta * 6));
+        modelGroupRef.current.position.y = isSoldier ? 0 : SEATED_HIP_DROP_Y * sitBlendRef.current;
       }
 
-      if (agent.state === "Communicating" || agent.state === "Collaborating") {
+      if (behavior.action === "discuss" || behavior.action === "present" || behavior.action === "collaborate") {
         switchAnimation("agree", 0.95);
-      } else if (agent.state === "Reviewing") {
+      } else if (behavior.action === "inspect_screen" && agent.state === "Reviewing") {
         switchAnimation("headshake", 0.8);
       } else {
         switchAnimation("idle", 1);
       }
     }
 
-    const isSoldier = profile.modelPath.includes("Soldier.glb");
+    // Animation LOD: update mixer & secondary skeletal/facial expressions at LOD stride
+    const runDetailUpdate = frameCountRef.current % lodStride === 0;
     mixer.update(delta * speed);
 
     // Derive explicit HumanActionState from real backend state + spatial context
     let visualState: HumanActionState = "IDLE_SITTING";
-    if (dist > 0.14) {
+    if (dist > 0.16) {
       visualState = "WALKING";
-    } else if (agent.state === "Working") {
+    } else if (behavior.action === "type" || behavior.action === "write_notes") {
       visualState = "WORKING_TYPING";
-    } else if (agent.state === "Researching" || agent.state === "Reviewing") {
+    } else if (behavior.action === "use_mouse") {
+      visualState = "WORKING_MOUSE";
+    } else if (behavior.action === "read" || behavior.action === "inspect_screen" || behavior.action === "think") {
       visualState = "READING";
-    } else if (agent.state === "Communicating") {
+    } else if (behavior.action === "discuss" || behavior.action === "point" || behavior.action === "present") {
       visualState = "SPEAKING";
-    } else if (agent.state === "Collaborating") {
+    } else if (behavior.action === "collaborate") {
       visualState = "MEETING";
     } else if (agent.state === "Waiting") {
       visualState = "WAITING_FOR_APPROVAL";
@@ -707,44 +759,104 @@ function RiggedHumanMesh({
       visualState = "TASK_COMPLETED";
     } else if (agent.state === "Failed") {
       visualState = "BLOCKED";
+    } else if (!behavior.shouldSit) {
+      visualState = "IDLE_STANDING";
     }
 
-    // Rig-specific seated skeletal pose using parent-frame quaternion premultiplication
-    if (dist <= 0.14 && !isSoldier) {
+    // Rig-specific seated skeletal pose & action-library articulation (with joint clamping)
+    const sit = sitBlendRef.current;
+    if (sit > 0.02 && !isSoldier) {
+      const hipAngle = clampAngle(-1.44 * sit, JOINT_CONSTRAINTS.upLeg.minX, JOINT_CONSTRAINTS.upLeg.maxX);
+      const kneeAngle = clampAngle(1.44 * sit, JOINT_CONSTRAINTS.leg.minX, JOINT_CONSTRAINTS.leg.maxX);
       if (bones.leftUpLeg && bones.rightUpLeg && bones.leftLeg && bones.rightLeg) {
-        bones.leftUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, -1.42));
-        bones.rightUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, -1.42));
-        bones.leftLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.42));
-        bones.rightLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.42));
+        bones.leftUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, hipAngle));
+        bones.rightUpLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, hipAngle));
+        bones.leftLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, kneeAngle));
+        bones.rightLeg.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, kneeAngle));
+        bones.leftFoot?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.04 * sit));
+        bones.rightFoot?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.04 * sit));
       }
 
-      if (visualState === "WORKING_TYPING" && bones.leftArm && bones.rightArm && bones.leftForeArm && bones.rightForeArm) {
-        // Natural typing: upper arms relaxed forward/down, forearms bent toward keyboard
-        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.45));
-        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.45));
-        bones.leftForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.65 + Math.sin(t * 11) * 0.05));
-        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.65 + Math.cos(t * 11) * 0.05));
-      } else if (visualState === "READING" && bones.head && bones.rightArm && bones.rightForeArm) {
-        // Reading + subtle mouse interaction
-        bones.head.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.08 + Math.sin(t * 1.4) * 0.03));
+      if (behavior.action === "type" && bones.leftArm && bones.rightArm && bones.leftForeArm && bones.rightForeArm) {
+        // Hand-to-keyboard alignment: elbows forward, forearms typing rhythmically
+        bones.spine?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.06));
+        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.48));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.48));
+        bones.leftForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.68 + Math.sin(t * 12) * 0.05));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.68 + Math.cos(t * 12) * 0.05));
+        bones.leftHand?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, Math.sin(t * 16) * 0.08));
+        bones.rightHand?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, Math.cos(t * 16) * 0.08));
+      } else if (behavior.action === "use_mouse" && bones.leftArm && bones.rightArm && bones.rightForeArm) {
+        // Right hand aligned to mouse pad (+0.38 X on desk), left hand resting
+        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.3));
+        bones.leftForeArm?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.42));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.46));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.64));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(Y_AXIS, -0.14 + Math.sin(t * 2.6) * 0.06));
+      } else if ((behavior.action === "read" || behavior.action === "inspect_screen") && bones.rightArm && bones.rightForeArm) {
+        bones.spine?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.04));
         bones.leftArm?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.25));
-        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.42));
-        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.58));
-        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(Y_AXIS, Math.sin(t * 2.2) * 0.07));
-      } else if ((visualState === "SPEAKING" || visualState === "MEETING") && bones.rightArm && bones.rightForeArm) {
-        bones.leftArm?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.25));
-        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.35 + Math.sin(t * 3.8) * 0.08));
-        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.55 + Math.cos(t * 3.8) * 0.1));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.4));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.56));
+      } else if (behavior.action === "think" && bones.rightArm && bones.rightForeArm) {
+        bones.leftArm?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.28));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.62));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 1.35));
+      } else if (behavior.action === "write_notes" && bones.leftArm && bones.rightArm && bones.rightForeArm) {
+        bones.spine?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.08));
+        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.38));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.5));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.72 + Math.sin(t * 7) * 0.04));
+      } else if ((behavior.action === "discuss" || behavior.action === "point" || behavior.action === "present" || behavior.action === "collaborate") && bones.rightArm && bones.rightForeArm) {
+        bones.leftArm?.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.26));
+        const pointBias = behavior.action === "point" ? 0.32 : 0;
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.36 + pointBias + Math.sin(t * 3.6) * 0.08));
+        bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.55 - pointBias * 0.5 + Math.cos(t * 3.6) * 0.1));
+      } else if (behavior.action === "stretch" && bones.leftArm && bones.rightArm) {
+        const lift = 0.75 + Math.sin(t * 1.5) * 0.2;
+        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, lift));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, lift));
+        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(Z_AXIS, 0.25));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(Z_AXIS, -0.25));
+      } else if (behavior.action === "celebrate" && bones.leftArm && bones.rightArm) {
+        bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.95 + Math.sin(t * 6) * 0.15));
+        bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.95 + Math.cos(t * 6) * 0.15));
       } else if (bones.leftArm && bones.rightArm && bones.leftForeArm && bones.rightForeArm) {
-        // IDLE_SITTING / TASK_COMPLETED / WAITING_FOR_APPROVAL: arms relaxed downward, NO typing
+        // Rest / relaxed seated posture: arms down, no typing
         bones.leftArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.28));
         bones.rightArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.28));
         bones.leftForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.38));
         bones.rightForeArm.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, 0.38));
       }
     } else if (isSoldier && modelGroupRef.current) {
-      // Soldier.glb uses Z-up bind pose; keep upright at review console
       modelGroupRef.current.position.y = 0;
+    }
+
+    // Facial intelligence: blinking, eyebrows, lip sync, smiles, and subtle head tracking
+    if (runDetailUpdate) {
+      const face = computeFacialTargets(behavior.expression, t, indexOffset);
+      if (bones.head) {
+        bones.head.quaternion.premultiply(_tmpQ.setFromAxisAngle(X_AXIS, face.headPitch));
+        bones.head.quaternion.premultiply(_tmpQ.setFromAxisAngle(Y_AXIS, face.headYaw));
+      }
+      for (const mesh of morphMeshes) {
+        const dict = mesh.morphTargetDictionary;
+        const inf = mesh.morphTargetInfluences;
+        if (!dict || !inf) continue;
+        const setMorph = (name: string, val: number) => {
+          const idx = dict[name];
+          if (idx !== undefined) inf[idx] = val;
+        };
+        setMorph("eyeBlinkLeft", face.eyeBlinkLeft);
+        setMorph("eyeBlinkRight", face.eyeBlinkRight);
+        setMorph("browInnerUp", face.browInnerUp);
+        setMorph("browDownLeft", face.browDownLeft);
+        setMorph("browDownRight", face.browDownRight);
+        setMorph("mouthSmileLeft", face.mouthSmileLeft);
+        setMorph("mouthSmileRight", face.mouthSmileRight);
+        setMorph("jawOpen", face.jawOpen);
+        setMorph("mouthFunnel", face.mouthFunnel);
+      }
     }
 
     if (onDiagnostic && Math.floor(t * 2) !== Math.floor((t - delta) * 2)) {

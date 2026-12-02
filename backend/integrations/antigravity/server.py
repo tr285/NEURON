@@ -162,6 +162,18 @@ def create_mcp_server(services: NeuronServiceContainer | None = None) -> MCPServ
     mcp.tool(description="Return consolidated verified final report for an objective.")(
         toolbox.neuron_get_collective_report
     )
+    mcp.tool(description="Submit an independent NEURON autonomous coding task without invoking Antigravity AI.")(
+        toolbox.neuron_submit_agent_task
+    )
+    mcp.tool(description="Get status, agent states, and recent logs for a NEURON coding task.")(
+        toolbox.neuron_get_agent_task_status
+    )
+    mcp.tool(description="Review planned previews, applied patches, and verification results for a NEURON coding task.")(
+        toolbox.neuron_review_task_changes
+    )
+    mcp.tool(description="Report NEURON cloud AI provider usage and verify zero Antigravity AI credit consumption.")(
+        toolbox.neuron_get_provider_usage
+    )
 
     return mcp
 

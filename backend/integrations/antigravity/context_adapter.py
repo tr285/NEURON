@@ -12,6 +12,15 @@ from backend.autonomous.insights import ProactiveInsightEngine
 from backend.autonomous.monitor import ProjectMonitorEngine
 from backend.autonomous.scheduler import IntelligentScheduler
 from backend.cognitive.engine import CognitiveIntelligenceEngine
+from backend.cognitive.online_registry import OnlineModelRegistry
+from backend.cognitive.router import ModelRouter
+from backend.coding.coding_engine import AutonomousCodingEngine
+from backend.coding.debugging_engine import AutonomousDebuggingEngine
+from backend.coding.execution_engine import ExecutionEngine
+from backend.coding.git_engine import GitManagementEngine
+from backend.coding.patch_engine import FilePatchEngine
+from backend.coding.repo_intelligence import RepositoryIntelligenceEngine
+from backend.coding.verification_engine import VerificationEngine
 from backend.collective.engine import CollectiveIntelligenceEngine
 from backend.core.config import Settings, get_settings
 from backend.core.resource_monitor import ResourceMonitor
@@ -63,6 +72,9 @@ class NeuronServiceContainer:
     scheduler: IntelligentScheduler
     world_engine: WorldSimulationEngine
     collective_engine: CollectiveIntelligenceEngine
+    online_registry: OnlineModelRegistry
+    patch_engine: FilePatchEngine
+    coding_engine: AutonomousCodingEngine
 
     @classmethod
     def create(cls, settings: Settings | None = None) -> NeuronServiceContainer:
@@ -128,6 +140,35 @@ class NeuronServiceContainer:
             report_generator=report_generator,
             permission_manager=permission_manager,
         )
+        online_registry = OnlineModelRegistry(db_manager)
+        model_router = ModelRouter(online_registry)
+        repo_intelligence = RepositoryIntelligenceEngine(
+            db_manager=db_manager,
+            project_manager=project_manager,
+            indexing_pipeline=indexing_pipeline,
+            graph_engine=graph_engine,
+        )
+        patch_engine = FilePatchEngine(db_manager)
+        git_engine = GitManagementEngine()
+        execution_engine = ExecutionEngine(db_manager, permission_manager)
+        verification_engine = VerificationEngine(execution_engine)
+        debugging_engine = AutonomousDebuggingEngine(
+            model_router=model_router,
+            patch_engine=patch_engine,
+            verification_engine=verification_engine,
+        )
+        coding_engine = AutonomousCodingEngine(
+            db_manager=db_manager,
+            project_manager=project_manager,
+            repo_intelligence=repo_intelligence,
+            model_router=model_router,
+            patch_engine=patch_engine,
+            git_engine=git_engine,
+            execution_engine=execution_engine,
+            verification_engine=verification_engine,
+            debugging_engine=debugging_engine,
+            permission_manager=permission_manager,
+        )
 
         return cls(
             settings=resolved,
@@ -149,4 +190,7 @@ class NeuronServiceContainer:
             scheduler=scheduler,
             world_engine=world_engine,
             collective_engine=collective_engine,
+            online_registry=online_registry,
+            patch_engine=patch_engine,
+            coding_engine=coding_engine,
         )

@@ -104,7 +104,7 @@ export function WorldDistricts3D({
                   {[0, 1, 2, 3, 4, 5].map((ci) => {
                     const ang = (ci / 6) * Math.PI * 2;
                     return (
-                      <group key={ci} position={[Math.cos(ang) * 1.95, 0.3, Math.sin(ang) * 1.95]} rotation={[0, -ang + Math.PI / 2, 0]}>
+                      <group key={ci} position={[Math.cos(ang) * 1.95, 0.3, Math.sin(ang) * 1.95]} rotation={[0, Math.atan2(-Math.cos(ang), -Math.sin(ang)), 0]}>
                         <mesh position={[0, 0.35, 0]}>
                           <boxGeometry args={[0.42, 0.08, 0.42]} />
                           <meshStandardMaterial color="#1e293b" />

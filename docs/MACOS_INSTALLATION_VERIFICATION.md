@@ -1,31 +1,35 @@
-# NEURON — macOS Installation & Lifecycle Verification
+# NEURON — macOS Installation & Lifecycle Verification (Phase 15.1)
 
 **Audit Date:** 2026-12-01  
 **Target Architecture:** Apple Silicon (`arm64`)  
-**Overall Status:** **FAIL (Lifecycle Orphan Bug on Quit)**
+**Overall Status:** **PASS**
 
-## 1. Build Artifacts Verified
+## 1. Fresh ARM64 Build Artifacts
 
-- **Bundle (`NEURON.app`):** `apps/desktop/src-tauri/target/release/bundle/macos/NEURON.app`
-  - `Contents/MacOS/neuron-desktop`: `8.8 MB`, `Mach-O 64-bit executable arm64`
-  - `Contents/MacOS/neuron-backend`: `26 MB`, `Mach-O 64-bit executable arm64`
-- **Disk Image (`.dmg`):** `apps/desktop/src-tauri/target/release/bundle/dmg/NEURON_0.1.0_aarch64.dmg` (`29 MB`)
+- **Bundle:** `apps/desktop/src-tauri/target/release/bundle/macos/NEURON.app` (`48.69 MiB`)
+  - `Contents/MacOS/neuron-desktop`: `Mach-O 64-bit executable arm64`
+  - `Contents/MacOS/neuron-backend`: `26M`, `Mach-O 64-bit executable arm64`
+- **Installer DMG:** `apps/desktop/src-tauri/target/release/bundle/dmg/NEURON_0.1.0_aarch64.dmg` (`42.89 MiB`)
 
-## 2. Clean-Location Launch & Health Verification
+## 2. Code Signing & Notarization Status
 
-- Copied `NEURON.app` to `/tmp/NEURON_TEST_INSTALL/NEURON.app` and launched via `open -n`.
-- **Startup Time to `/api/v1/health`:** `1s` (`APP_HEALTH_READY_SEC: 1`).
-- **Health Response (`GET http://127.0.0.1:8765/api/v1/health`):**
-  - `{"status":"healthy","service":"NEURON","version":"0.1.0","environment":"development","offline_mode":true,...,"database":{"connected":true,"journal_mode":"wal","integrity_ok":true,"schema_version":13,"size_bytes":1384448}}`
-- **Backend Log Verified:** `~/Library/Application Support/com.tukaramgore.neuron/logs/backend.log` recorded startup, initialization, and `Uvicorn running on http://127.0.0.1:8765`.
-  - Note: Backend DB path in bundled mode resolved to `/Users/tukaramgore/Library/Application Support/com.tukaramgore.neuron/neuron.db`.
+Checked via `codesign -dv --verbose=2`:
+- `Signature=adhoc` (`flags=0x20002(adhoc,linker-signed)`)
+- `TeamIdentifier=not set`
+- **Notarization Status:** **Not signed with Developer ID / Not notarized** (local ad-hoc signature only).
 
-## 3. Quit & Process Cleanup Verification (**FAIL**)
+## 3. Isolated 3-Cycle Launch & Quit Verification
 
-- Executed `osascript -e 'tell application "NEURON" to quit'` and waited 3 seconds.
-- **Observed Defect:**
-  - `neuron-desktop` and the outer PyInstaller bootloader `neuron-backend` exited, **but the forked inner `neuron-backend` child process (`PID 11052`, `PPID 1`) remained alive and listening on `127.0.0.1:8765`**.
-  - An earlier `neuron-backend` orphan (`PID 9771`, `PPID 1`, `36.4 MB` RSS) was also found running on port `8765` at the start of the audit.
-  - Additionally, `open -n /tmp/NEURON_TEST_INSTALL/NEURON.app` interacted with an existing `/Applications/NEURON.app` install via LaunchServices, leaving `PID 11084` (`/private/tmp/NEURON_TEST_INSTALL/NEURON.app/Contents/MacOS/neuron-desktop`) running after `osascript` quit.
-- **Root Cause:** PyInstaller `--onefile` forks a child process from its bootloader; killing the bootloader handle (`CommandChild::kill()` / `SIGKILL`) does not terminate the forked child process.
-- **Cleanup:** Both test processes (`11052`, `11084`) were terminated manually after verification (`ALL_PORTS_FREE`).
+Copied `NEURON.app` to `/tmp/NEURON_TEST_INSTALL/NEURON.app` and executed `/tmp/NEURON_TEST_INSTALL/NEURON.app/Contents/MacOS/neuron-desktop` directly (preventing LaunchServices from opening `/Applications/NEURON.app`):
+
+| Cycle | Launch PIDs (`desktop` -> `backend` -> `child`) | Health Ready | After Quit Processes | Port `8765` |
+|---|---|---|---|---|
+| Cycle 1 | `33287` -> `33303` -> `33304` | `16s` (`200 OK`) | `NO_OWNED_PROCESSES_REMAIN` | `PORT_8765_FREE` |
+| Cycle 2 | `33344` -> `33353` -> `33356` | `10s` (`200 OK`) | `NO_OWNED_PROCESSES_REMAIN` | `PORT_8765_FREE` |
+| Cycle 3 | `33384` -> `33393` -> `33394` | `7s` (`200 OK`) | `NO_OWNED_PROCESSES_REMAIN` | `PORT_8765_FREE` |
+
+## 4. `scripts/stop.sh` Verification
+
+- Launched `NEURON.app` (4th instance, backend `PID 33426` on `8765`) and ran `./scripts/stop.sh`:
+  - Output: `Stopping NEURON Backend (8765) (PID 33426)...` → `Ports 1420 and 8765 are released.`
+  - Exit Code: `0`

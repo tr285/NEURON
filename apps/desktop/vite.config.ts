@@ -17,6 +17,26 @@ export default defineConfig({
       "lucide-react",
     ],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/three/")) {
+            return "vendor-three-core";
+          }
+          if (
+            id.includes("node_modules/@react-three/") ||
+            id.includes("node_modules/three-stdlib/")
+          ) {
+            return "vendor-three-r3f";
+          }
+          if (id.includes("node_modules/framer-motion/")) {
+            return "vendor-motion";
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 1420,
     strictPort: true,

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "neuron": {
+      "command": "/Users/tukaramgore/Projects/NEURON/.venv/bin/python",
+      "args": [
+        "-m",
+        "backend.integrations.antigravity.server"
+      ],
+      "cwd": "/Users/tukaramgore/Projects/NEURON"
+    }
+  }
+}

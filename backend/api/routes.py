@@ -195,6 +195,39 @@ def get_database_overview(request: Request) -> DatabaseOverviewResponse:
     return _build_database_overview(db_manager, migration_runner)
 
 
+@router.get("/database/backups")
+def list_database_backups(request: Request) -> list[dict[str, Any]]:
+    """List verified SQLite backups."""
+    from database.backup import DatabaseBackupManager
+
+    settings, db_manager, _, _ = _get_state(request)
+    bm = DatabaseBackupManager(db_manager, backups_dir=settings.data_dir / "backups")
+    return [b.to_dict() for b in bm.list_backups()]
+
+
+@router.post("/database/backups", status_code=201)
+def create_database_backup(request: Request, label: str | None = None) -> dict[str, Any]:
+    """Create a WAL-safe online SQLite backup."""
+    from database.backup import DatabaseBackupManager
+
+    settings, db_manager, _, _ = _get_state(request)
+    bm = DatabaseBackupManager(db_manager, backups_dir=settings.data_dir / "backups")
+    return bm.create_backup(label=label).to_dict()
+
+
+@router.post("/database/restore")
+def restore_database_backup(request: Request, filename: str) -> dict[str, Any]:
+    """Restore a verified SQLite backup into the active database."""
+    from database.backup import BackupError, DatabaseBackupManager
+
+    settings, db_manager, _, _ = _get_state(request)
+    bm = DatabaseBackupManager(db_manager, backups_dir=settings.data_dir / "backups")
+    try:
+        return bm.restore_backup(filename, migrations_dir=settings.migrations_dir)
+    except BackupError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/overview", response_model=OverviewResponse)
 def get_overview(request: Request) -> OverviewResponse:
     """Return consolidated real health, resources, and database overview."""

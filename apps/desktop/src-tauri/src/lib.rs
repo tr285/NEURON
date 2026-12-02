@@ -1,10 +1,12 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpStream;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WindowEvent};
@@ -83,13 +85,19 @@ fn spawn_backend_if_needed(app: &AppHandle) -> Result<bool, String> {
         .try_clone()
         .map_err(|e| format!("Failed to clone log handle: {}", e))?;
 
-    let child = Command::new(&sidecar)
-        .env("NEURON_DATA_DIR", &app_data_dir)
+    let mut cmd = Command::new(&sidecar);
+    cmd.env("NEURON_DATA_DIR", &app_data_dir)
         .env("NEURON_DB_PATH", app_data_dir.join("neuron.db"))
         .env("NEURON_HOST", "127.0.0.1")
         .env("NEURON_PORT", "8765")
+        .env("NEURON_PARENT_PID", std::process::id().to_string())
         .stdout(Stdio::from(log_file))
-        .stderr(Stdio::from(err_file))
+        .stderr(Stdio::from(err_file));
+
+    #[cfg(unix)]
+    cmd.process_group(0);
+
+    let child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch backend sidecar: {}", e))?;
 
@@ -113,11 +121,52 @@ fn spawn_backend_if_needed(app: &AppHandle) -> Result<bool, String> {
 
 fn stop_owned_backend(app: &AppHandle) {
     if let Some(state) = app.try_state::<BackendProcessState>() {
+        let is_managed = state.managed_by_app.lock().map(|g| *g).unwrap_or(false);
+        if !is_managed {
+            return;
+        }
         if let Ok(mut guard) = state.child.lock() {
             if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                let pid = child.id();
+                #[cfg(unix)]
+                {
+                    let pgid_arg = format!("-{}", pid);
+                    // Send graceful SIGTERM to the entire sidecar process group
+                    let _ = Command::new("/bin/kill").args(["-TERM", &pgid_arg]).output();
+
+                    let deadline = Instant::now() + Duration::from_secs(3);
+                    let mut exited = false;
+                    while Instant::now() < deadline {
+                        if let Ok(Some(_)) = child.try_wait() {
+                            // Also verify no process remains in the process group
+                            let alive = Command::new("/bin/kill")
+                                .args(["-0", &pgid_arg])
+                                .output()
+                                .map(|o| o.status.success())
+                                .unwrap_or(false);
+                            if !alive {
+                                exited = true;
+                                break;
+                            }
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+
+                    if !exited {
+                        let _ = Command::new("/bin/kill").args(["-KILL", &pgid_arg]).output();
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
             }
+        }
+        if let Ok(mut mgr) = state.managed_by_app.lock() {
+            *mgr = false;
         }
     }
 }

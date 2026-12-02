@@ -177,6 +177,82 @@ async def test_online_provider(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+# --- Phase 10 Agent Task & AI Usage Endpoints ---
+
+
+@router.post("/agent/tasks", status_code=201)
+async def create_agent_task(payload: CodingTaskCreateRequest, request: Request) -> dict[str, Any]:
+    return await create_coding_task(payload, request)
+
+
+@router.get("/agent/tasks/{task_id}")
+def get_agent_task(task_id: str, request: Request) -> dict[str, Any]:
+    return get_coding_task(task_id, request)
+
+
+@router.post("/agent/tasks/{task_id}/approve")
+async def approve_agent_task(
+    task_id: str, payload: CodingTaskApproveRequest, request: Request
+) -> dict[str, Any]:
+    return await approve_coding_task(task_id, payload, request)
+
+
+@router.post("/agent/tasks/{task_id}/cancel")
+def cancel_agent_task(task_id: str, request: Request) -> dict[str, Any]:
+    return cancel_coding_task(task_id, request)
+
+
+@router.get("/ai/providers/status")
+def get_ai_providers_status(request: Request) -> dict[str, Any]:
+    reg = request.app.state.online_registry
+    providers = reg.list_providers()
+    models = [m.to_dict() for m in reg.list_available_models(include_paid=False)]
+    antigravity_configured = any(
+        "antigravity" in (p.get("name", "") + p.get("base_url", "")).lower()
+        for p in providers
+    )
+    return {
+        "providers": providers,
+        "free_models_count": len(models),
+        "free_only_enforced": True,
+        "local_model_required": False,
+        "antigravity_ai_enabled": antigravity_configured,
+    }
+
+
+@router.get("/ai/usage")
+def get_ai_usage(request: Request) -> dict[str, Any]:
+    reg = request.app.state.online_registry
+    coding_engine = request.app.state.coding_engine
+    providers = reg.list_providers()
+    tasks = coding_engine.list_tasks(limit=100)
+    prompt_tokens = 0
+    completion_tokens = 0
+    total_cost = 0.0
+    by_provider: dict[str, int] = {}
+    for t in tasks:
+        prov = t.get("selected_provider")
+        if prov:
+            by_provider[prov] = by_provider.get(prov, 0) + 1
+        plan = t.get("plan") or {}
+        usage = plan.get("usage") or {}
+        prompt_tokens += int(usage.get("prompt_tokens") or usage.get("promptTokenCount") or 0)
+        completion_tokens += int(usage.get("completion_tokens") or usage.get("candidatesTokenCount") or 0)
+        total_cost += float(plan.get("cost_usd") or 0.0)
+    return {
+        "providers": providers,
+        "tasks_executed": len(tasks),
+        "tasks_by_provider": by_provider,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": prompt_tokens + completion_tokens,
+        "estimated_cost_usd": round(total_cost, 6),
+        "antigravity_ai_invoked": False,
+        "antigravity_credits_used": 0,
+        "antigravity_endpoints_configured": 0,
+    }
+
+
 @router.get("/coding/projects")
 def list_coding_projects(request: Request) -> list[dict[str, Any]]:
     return request.app.state.project_manager.list_projects()

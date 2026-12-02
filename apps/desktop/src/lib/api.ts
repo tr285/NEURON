@@ -321,6 +321,42 @@ export function testAntigravityHandshake(): Promise<McpHandshakeTestResult> {
   return request<McpHandshakeTestResult>("/antigravity/test", { method: "POST" });
 }
 
+export interface AiProvidersStatusResponse {
+  providers: Array<{
+    name: string;
+    provider_type: string;
+    base_url: string;
+    enabled: boolean;
+    has_key?: boolean;
+    allow_paid: boolean;
+    status?: string;
+  }>;
+  free_models_count: number;
+  free_only_enforced: boolean;
+  local_model_required: boolean;
+  antigravity_ai_enabled: boolean;
+}
+
+export interface AiUsageResponse {
+  tasks_executed: number;
+  tasks_by_provider: Record<string, number>;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  antigravity_ai_invoked: boolean;
+  antigravity_credits_used: number;
+  antigravity_endpoints_configured: number;
+}
+
+export function fetchAiProvidersStatus(): Promise<AiProvidersStatusResponse> {
+  return request<AiProvidersStatusResponse>("/ai/providers/status");
+}
+
+export function fetchAiUsage(): Promise<AiUsageResponse> {
+  return request<AiUsageResponse>("/ai/usage");
+}
+
 export function fetchDashboardSummary(): Promise<DashboardSummary> {
   return request<DashboardSummary>("/dashboard/summary");
 }

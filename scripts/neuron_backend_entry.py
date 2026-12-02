@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,8 +38,31 @@ def _prepare_app_data_dir() -> None:
                 break
 
 
+def _start_parent_watchdog() -> None:
+    """Exit cleanly if the owning Tauri parent process terminates unexpectedly."""
+    raw = os.environ.get("NEURON_PARENT_PID", "").strip()
+    if not raw.isdigit():
+        return
+    parent_pid = int(raw)
+
+    def _watch() -> None:
+        while True:
+            time.sleep(0.5)
+            try:
+                os.kill(parent_pid, 0)
+            except ProcessLookupError:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(2.0)
+                os._exit(0)
+            except PermissionError:
+                pass
+
+    threading.Thread(target=_watch, daemon=True, name="neuron-parent-watchdog").start()
+
+
 def main() -> None:
     _prepare_app_data_dir()
+    _start_parent_watchdog()
     from backend.main import app  # noqa: E402
 
     host = os.environ.get("NEURON_HOST", "127.0.0.1")

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
+  AlertTriangle,
   CheckCircle2,
+  Cpu,
+  Lock,
   Plug,
   RefreshCw,
   ShieldCheck,
@@ -9,27 +13,44 @@ import {
   Wrench,
 } from "lucide-react";
 import {
+  fetchAiProvidersStatus,
+  fetchAiUsage,
   fetchAntigravityStatus,
+  fetchCodingTasks,
   installAntigravityConfig,
   testAntigravityHandshake,
   uninstallAntigravityConfig,
+  type AiProvidersStatusResponse,
+  type AiUsageResponse,
 } from "../lib/api";
 import type {
   AntigravityStatusResponse,
+  CodingTaskRecord,
   McpHandshakeTestResult,
 } from "../lib/types";
 
 export function AntigravityPage() {
   const [status, setStatus] = useState<AntigravityStatusResponse | null>(null);
   const [handshake, setHandshake] = useState<McpHandshakeTestResult | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiProvidersStatusResponse | null>(null);
+  const [aiUsage, setAiUsage] = useState<AiUsageResponse | null>(null);
+  const [tasks, setTasks] = useState<CodingTaskRecord[]>([]);
   const [testing, setTesting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchAntigravityStatus();
+      const [data, provData, usageData, taskList] = await Promise.all([
+        fetchAntigravityStatus(),
+        fetchAiProvidersStatus().catch(() => null),
+        fetchAiUsage().catch(() => null),
+        fetchCodingTasks().catch(() => []),
+      ]);
       setStatus(data);
+      setAiStatus(provData);
+      setAiUsage(usageData);
+      setTasks(taskList);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Antigravity status");
@@ -237,6 +258,112 @@ export function AntigravityPage() {
             ))
           ) : (
             <div className="text-xs text-zinc-500">No MCP tool calls recorded yet.</div>
+          )}
+        </div>
+      </div>
+
+      {/* NEURON AI Provider Status & Antigravity Credit Isolation */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-zinc-800/80 bg-obsidian-900/70 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+              <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+              NEURON AI Providers & Credit Isolation
+            </h2>
+            <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+              Antigravity Credits: {aiUsage?.antigravity_credits_used ?? 0}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="rounded bg-obsidian-950 p-2.5">
+              <div className="text-zinc-500">Antigravity AI Invoked</div>
+              <div className="mt-0.5 font-mono text-emerald-300">
+                {String(aiUsage?.antigravity_ai_invoked ?? false)}
+              </div>
+            </div>
+            <div className="rounded bg-obsidian-950 p-2.5">
+              <div className="text-zinc-500">Free-Only / Local Model</div>
+              <div className="mt-0.5 font-mono text-zinc-200">
+                {aiStatus?.free_only_enforced ? "Free-Only" : "Standard"} /{" "}
+                {aiStatus?.local_model_required ? "Local Req" : "No Local Req"}
+              </div>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {(aiStatus?.providers ?? []).map((p) => (
+              <div
+                key={p.name}
+                className="flex items-center justify-between rounded bg-obsidian-950 px-3 py-1.5 text-[11px]"
+              >
+                <span className="font-mono text-zinc-200">{p.name}</span>
+                <span className="font-mono text-zinc-400">
+                  {p.enabled ? "enabled" : "disabled"} • {p.has_key ? "key stored" : "no key"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Cloud Inference Usage & Permissions */}
+        <div className="rounded-xl border border-zinc-800/80 bg-obsidian-900/70 p-4 space-y-3">
+          <h2 className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+            <Activity className="h-3.5 w-3.5 text-indigo-400" />
+            Cloud Inference Usage & Workspace Permissions
+          </h2>
+          <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <div className="rounded bg-obsidian-950 p-2.5">
+              <div className="text-zinc-500">Tasks</div>
+              <div className="mt-0.5 font-mono text-zinc-100">{aiUsage?.tasks_executed ?? 0}</div>
+            </div>
+            <div className="rounded bg-obsidian-950 p-2.5">
+              <div className="text-zinc-500">Total Tokens</div>
+              <div className="mt-0.5 font-mono text-zinc-100">{aiUsage?.total_tokens ?? 0}</div>
+            </div>
+            <div className="rounded bg-obsidian-950 p-2.5">
+              <div className="text-zinc-500">Est. Cost</div>
+              <div className="mt-0.5 font-mono text-emerald-300">
+                ${(aiUsage?.estimated_cost_usd ?? 0).toFixed(4)}
+              </div>
+            </div>
+          </div>
+          <div className="rounded bg-obsidian-950 p-3 text-[11px] text-zinc-300 space-y-1">
+            <div className="flex items-center gap-1.5 font-medium text-zinc-200">
+              <Lock className="h-3 w-3 text-indigo-400" />
+              Active Security Boundaries
+            </div>
+            <div className="text-zinc-400">
+              Workspace-scoped paths • Permission-gated writes • Secret redaction • Git checkpoint before apply
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Agent Tasks & Error Logs */}
+      <div className="rounded-xl border border-zinc-800/80 bg-obsidian-900/70 p-4 space-y-3">
+        <h2 className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+          Independent Agent Tasks & Error Logs ({tasks.length})
+        </h2>
+        <div className="space-y-1.5">
+          {tasks.length ? (
+            tasks.slice(0, 8).map((t) => (
+              <div
+                key={t.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded bg-obsidian-950 px-3 py-2 text-[11px]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-zinc-200">{t.prompt}</div>
+                  {t.error_message && (
+                    <div className="truncate font-mono text-rose-400">{t.error_message}</div>
+                  )}
+                </div>
+                <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                  {t.status} {t.selected_provider ? `• ${t.selected_provider}` : ""}
+                </span>
+              </div>
+            ))
+          ) : (
+            <div className="text-xs text-zinc-500">No independent agent tasks executed yet.</div>
           )}
         </div>
       </div>

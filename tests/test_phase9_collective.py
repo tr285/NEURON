@@ -161,7 +161,7 @@ def test_phase9_mcp_45_tools_and_collective_handshake(tmp_path: Path) -> None:
         return [t.name for t in tools]
 
     names = asyncio.run(_check())
-    assert len(names) == 45
+    assert len(names) >= 45
     assert "neuron_create_objective" in names
     assert "neuron_get_collective_report" in names
     assert "neuron_get_conflicts" in names

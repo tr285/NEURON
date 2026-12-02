@@ -586,3 +586,96 @@ class NeuronMCPToolbox:
             }
 
         return self._run("neuron_get_collective_report", None, _exec)
+
+    # --- Phase 10 Independent Coding & Provider Usage ---
+
+    async def neuron_submit_agent_task(
+        self,
+        project_id: str,
+        prompt: str,
+        mode: str = "controlled",
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        test_command: str | None = None,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        try:
+            self.guard.ensure_project_authorized(project_id)
+            clean_prompt = self.guard.validate_query_text(prompt, "prompt")[:12000]
+            task = await self.services.coding_engine.start_task(
+                project_id=project_id,
+                prompt=clean_prompt,
+                mode=mode if mode in ("controlled", "autonomous") else "controlled",
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
+                test_command=test_command,
+                auto_approve=False,
+            )
+            sanitized = self.guard.sanitize_payload(
+                {"task": task, "antigravity_ai_invoked": False, "antigravity_credits_used": 0}
+            )
+            self._record_tool_call("neuron_submit_agent_task", (time.perf_counter() - t0) * 1000, project_id=project_id, status="ok")
+            return sanitized
+        except MCPBridgeError as exc:
+            self._record_tool_call("neuron_submit_agent_task", (time.perf_counter() - t0) * 1000, project_id=project_id, status=exc.code)
+            return exc.to_dict()
+        except Exception as exc:
+            self._record_tool_call("neuron_submit_agent_task", (time.perf_counter() - t0) * 1000, project_id=project_id, status="error")
+            return MCPBridgeError("TOOL_EXECUTION_ERROR", str(exc)).to_dict()
+
+    def neuron_get_agent_task_status(self, task_id: str) -> dict[str, Any]:
+        def _exec() -> dict[str, Any]:
+            task = self.services.coding_engine.get_task(task_id)
+            logs = self.services.coding_engine.get_task_logs(task_id)
+            return {"task": task, "logs": logs[-25:], "antigravity_ai_invoked": False}
+
+        return self._run("neuron_get_agent_task_status", None, _exec)
+
+    def neuron_review_task_changes(self, task_id: str) -> dict[str, Any]:
+        def _exec() -> dict[str, Any]:
+            task = self.services.coding_engine.get_task(task_id)
+            patches = self.services.patch_engine.list_task_patches(task_id)
+            previews = (task.get("plan") or {}).get("previews", [])
+            return {
+                "task_id": task_id,
+                "status": task.get("status"),
+                "git_branch": task.get("git_branch"),
+                "git_checkpoint_sha": task.get("git_checkpoint_sha"),
+                "applied_patches": patches,
+                "planned_previews": previews,
+                "verification": task.get("verification", {}),
+            }
+
+        return self._run("neuron_review_task_changes", None, _exec)
+
+    def neuron_get_provider_usage(self) -> dict[str, Any]:
+        def _exec() -> dict[str, Any]:
+            providers = self.services.online_registry.list_providers()
+            tasks = self.services.coding_engine.list_tasks(limit=100)
+            prompt_tokens = 0
+            completion_tokens = 0
+            total_cost = 0.0
+            by_provider: dict[str, int] = {}
+            for t in tasks:
+                prov = t.get("selected_provider")
+                if prov:
+                    by_provider[prov] = by_provider.get(prov, 0) + 1
+                plan = t.get("plan") or {}
+                usage = plan.get("usage") or {}
+                prompt_tokens += int(usage.get("prompt_tokens") or usage.get("promptTokenCount") or 0)
+                completion_tokens += int(usage.get("completion_tokens") or usage.get("candidatesTokenCount") or 0)
+                total_cost += float(plan.get("cost_usd") or 0.0)
+            return {
+                "providers": providers,
+                "tasks_executed": len(tasks),
+                "tasks_by_provider": by_provider,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+                "estimated_cost_usd": round(total_cost, 6),
+                "antigravity_ai_invoked": False,
+                "antigravity_credits_used": 0,
+                "antigravity_endpoints_configured": 0,
+            }
+
+        return self._run("neuron_get_provider_usage", None, _exec)
