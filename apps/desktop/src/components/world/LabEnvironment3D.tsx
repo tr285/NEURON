@@ -13,6 +13,8 @@ interface LabEnvironment3DProps {
   paused: boolean;
   timeOfDay?: number;
   floorNumber?: number;
+  onExitToExterior?: () => void;
+  onOpenElevator?: () => void;
 }
 
 const PILLAR_TRANSFORM_LIST: Array<{ pos: [number, number, number]; rotY: number }> = (() => {
@@ -50,6 +52,8 @@ export function LabEnvironment3D({
   paused,
   timeOfDay = 0.5,
   floorNumber = 10,
+  onExitToExterior,
+  onOpenElevator,
 }: LabEnvironment3DProps) {
   const particleRef = useRef<THREE.Points>(null);
   const pillarsRef = useRef<THREE.InstancedMesh>(null);
@@ -337,11 +341,23 @@ export function LabEnvironment3D({
           <meshStandardMaterial color="#1e293b" metalness={0.55} roughness={0.35} />
         </mesh>
         {/* Brushed Steel Elevator Doors */}
-        <mesh position={[-0.7, 1.5, 2.15]}>
+        <mesh
+          position={[-0.7, 1.5, 2.15]}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenElevator?.();
+          }}
+        >
           <boxGeometry args={[1.25, 2.8, 0.08]} />
           <meshStandardMaterial color="#64748b" metalness={0.82} roughness={0.22} />
         </mesh>
-        <mesh position={[0.7, 1.5, 2.15]}>
+        <mesh
+          position={[0.7, 1.5, 2.15]}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenElevator?.();
+          }}
+        >
           <boxGeometry args={[1.25, 2.8, 0.08]} />
           <meshStandardMaterial color="#64748b" metalness={0.82} roughness={0.22} />
         </mesh>
@@ -383,7 +399,7 @@ export function LabEnvironment3D({
         </group>
       )}
 
-      {/* Ground Floor Reception Desk & Security Turnstiles */}
+      {/* Ground Floor Reception Desk, Security Turnstiles & Main Exit Doors */}
       {floorNumber === 0 && (
         <group position={[0, 0, 18]}>
           <mesh position={[0, 0.62, 0]} castShadow={castEnvShadow} receiveShadow>
@@ -393,6 +409,17 @@ export function LabEnvironment3D({
           <mesh position={[0, 1.28, 0]}>
             <boxGeometry args={[8.5, 0.08, 1.7]} />
             <meshStandardMaterial color="#e2e8f0" metalness={0.2} roughness={0.25} />
+          </mesh>
+          {/* South Glass Exit to Building Exterior Plaza */}
+          <mesh
+            position={[0, 1.8, 15.2]}
+            onClick={(e) => {
+              e.stopPropagation();
+              onExitToExterior?.();
+            }}
+          >
+            <boxGeometry args={[5.4, 3.6, 0.16]} />
+            <meshPhysicalMaterial color="#bae6fd" transparent opacity={0.45} roughness={0.1} />
           </mesh>
         </group>
       )}

@@ -66,8 +66,17 @@ import {
 } from "../components/world/AgentCharacter3D";
 import { BottomActivityDock } from "../components/world/BottomActivityDock";
 import type { CharacterBehaviourController } from "../components/world/characterController";
-import { CHARACTER_PROFILES } from "../components/world/characterProfiles";
+import { resolveCharacterProfile } from "../components/world/characterCatalog120";
 import { LabEnvironment3D } from "../components/world/LabEnvironment3D";
+import { BuildingExterior3D } from "../components/world/BuildingExterior3D";
+import { VisitorCharacter3D } from "../components/world/VisitorCharacter3D";
+import { LivingWorldSettingsModal } from "../components/world/LivingWorldSettingsModal";
+import {
+  lightingPresetToPhase,
+  loadLivingWorldSettings,
+  saveLivingWorldSettings,
+  type LivingWorldSettings,
+} from "../components/world/worldSettings";
 import { NeuralCore3D } from "../components/world/NeuralCore3D";
 import { type CameraMode, WorldCameraRig } from "../components/world/WorldCameraRig";
 import { WorldDistricts3D } from "../components/world/WorldDistricts3D";
@@ -131,6 +140,18 @@ export function LivingWorldPage() {
   const [floorInfo, setFloorInfo] = useState<CompanyFloor | null>(null);
   const [floorEmployees, setFloorEmployees] = useState<CompanyEmployee[]>([]);
   const [elevatorBanner, setElevatorBanner] = useState<string | null>(null);
+  const [worldMode, setWorldMode] = useState<"exterior" | "office" | "visitor">("office");
+  const [sceneMode, setSceneMode] = useState<"exterior" | "interior">("interior");
+  const [viewSettings, setViewSettings] = useState<LivingWorldSettings>(() => loadLivingWorldSettings());
+  const [previousSettings, setPreviousSettings] = useState<LivingWorldSettings>(() => loadLivingWorldSettings());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [visitorFirstPerson, setVisitorFirstPerson] = useState(false);
+  const [visitorPaused, setVisitorPaused] = useState(false);
+  const [visitorPrompt, setVisitorPrompt] = useState<string | null>(null);
+  const [visitorDialog, setVisitorDialog] = useState<null | "elevator" | "reception">(null);
+  const [ceoRequestNote, setCeoRequestNote] = useState<string | null>(null);
+  const visitorPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.305, 22));
+  const visitorYawRef = useRef<number>(Math.PI);
 
   useEffect(() => {
     preloadAgentModels();
@@ -234,12 +255,35 @@ export function LivingWorldPage() {
   }, [hqMode, activeFloor, world]);
 
   const switchFloor = (nextFloor: number) => {
-    const clamped = Math.max(0, Math.min(10, nextFloor));
-    if (clamped === activeFloor) return;
+    const maxAllowed = worldMode === "visitor" ? viewSettings.visitorAllowedMaxFloor : 10;
+    const clamped = Math.max(0, Math.min(maxAllowed, nextFloor));
+    if (nextFloor > maxAllowed && worldMode === "visitor") {
+      setElevatorBanner(`Visitor access restricted to Floors 0–${maxAllowed}`);
+      window.setTimeout(() => setElevatorBanner(null), 1800);
+      return;
+    }
+    if (clamped === activeFloor && sceneMode === "interior") return;
+    setSceneMode("interior");
     setActiveFloor(clamped);
     setSelectedAgentId(null);
     setElevatorBanner(clamped === 0 ? "Elevator -> Ground Floor Lobby" : `Elevator -> Floor ${clamped}`);
     window.setTimeout(() => setElevatorBanner(null), 1600);
+  };
+
+  const enterBuildingMode = (mode: "exterior" | "office" | "visitor") => {
+    setWorldMode(mode);
+    setVisitorPaused(false);
+    setVisitorDialog(null);
+    if (mode === "exterior") {
+      setSceneMode("exterior");
+      setCameraMode("exterior_building");
+    } else if (mode === "office") {
+      setSceneMode("interior");
+      setCameraMode("overview");
+    } else {
+      // Visitor mode starts in current scene (or Ground Lobby if coming from office)
+      setCameraMode(visitorFirstPerson ? "first_person_visitor" : "third_person_visitor");
+    }
   };
 
   const hqWorldAgents = useMemo<WorldAgent[]>(() => {
@@ -276,10 +320,12 @@ export function LivingWorldPage() {
     });
   }, [hqMode, floorEmployees, world?.locations]);
 
-  const displayedAgents = useMemo(
-    () => (hqMode && hqWorldAgents.length > 0 ? hqWorldAgents : world?.agents ?? []),
-    [hqMode, hqWorldAgents, world?.agents]
-  );
+  const displayedAgents = useMemo(() => {
+    if (!viewSettings.characterVisibility) return [];
+    const base = hqMode && hqWorldAgents.length > 0 ? hqWorldAgents : world?.agents ?? [];
+    const count = Math.max(1, Math.round(base.length * viewSettings.crowdDensity));
+    return base.slice(0, count);
+  }, [hqMode, hqWorldAgents, world?.agents, viewSettings.characterVisibility, viewSettings.crowdDensity]);
 
   const selectedAgent = useMemo(
     () => displayedAgents.find((a) => a.id === selectedAgentId) ?? null,
@@ -296,9 +342,22 @@ export function LivingWorldPage() {
     [world?.locations]
   );
 
-  const quality: WorldQuality = normalizeQualityTier(world?.settings.quality_preset);
-  const paused = Boolean(world?.settings.is_paused);
+  const quality: WorldQuality = normalizeQualityTier(
+    viewSettings.quality === "ultra" ? "cinematic" : viewSettings.quality
+  );
+  const paused = Boolean(world?.settings.is_paused) || (worldMode === "visitor" && visitorPaused);
   const speed = world?.settings.simulation_speed ?? 1.0;
+
+  // Sync lighting preset -> ambientPhase
+  useEffect(() => {
+    if (viewSettings.lightingPreset === "auto_cycle") {
+      const id = window.setInterval(() => {
+        setAmbientPhase(lightingPresetToPhase("auto_cycle", performance.now() / 1000));
+      }, 1500);
+      return () => window.clearInterval(id);
+    }
+    setAmbientPhase(lightingPresetToPhase(viewSettings.lightingPreset));
+  }, [viewSettings.lightingPreset]);
 
   // Read-only debug hook for test verification
   useEffect(() => {
@@ -316,6 +375,10 @@ export function LivingWorldPage() {
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (worldMode === "visitor") {
+      setError("Visitor Mode is read-only. Exit Visitor Mode to assign tasks.");
+      return;
+    }
     if (!objective.trim()) return;
     setBusy(true);
     setError(null);
@@ -331,6 +394,10 @@ export function LivingWorldPage() {
   };
 
   const handleAgentPauseToggle = async (ag: WorldAgent) => {
+    if (worldMode === "visitor") {
+      setError("Visitor Mode is read-only. Visitors cannot pause or control AI employees.");
+      return;
+    }
     try {
       if (ag.id.startsWith("titan-emp-") || ag.id.includes(":titan-emp-")) {
         if (ag.is_paused) await resumeCompanyEmployee(ag.id);
@@ -400,7 +467,7 @@ export function LivingWorldPage() {
 
   const selectedCtrl = selectedAgent ? controllersRef.current[selectedAgent.id] : null;
   const selectedProfile = selectedAgent
-    ? CHARACTER_PROFILES[selectedAgent.name] ?? CHARACTER_PROFILES.ORION
+    ? resolveCharacterProfile(selectedAgent.id, selectedAgent.name, selectedAgent.role)
     : null;
 
   return (
@@ -530,6 +597,53 @@ export function LivingWorldPage() {
               {q}
             </button>
           ))}
+          <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
+            {(
+              [
+                { id: "exterior", label: "Exterior" },
+                { id: "office", label: "Living Office" },
+                { id: "visitor", label: "Visitor Mode" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => enterBuildingMode(m.id)}
+                className={`rounded px-2 py-0.5 font-semibold transition ${
+                  worldMode === m.id
+                    ? m.id === "visitor"
+                      ? "bg-emerald-500/25 text-emerald-200"
+                      : "bg-cyan-500/25 text-cyan-200"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          {worldMode === "visitor" && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextFp = !visitorFirstPerson;
+                setVisitorFirstPerson(nextFp);
+                setCameraMode(nextFp ? "first_person_visitor" : "third_person_visitor");
+              }}
+              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200"
+            >
+              {visitorFirstPerson ? "1st Person" : "3rd Person"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setPreviousSettings(viewSettings);
+              setSettingsOpen(true);
+            }}
+            className="rounded-md border border-zinc-700 bg-obsidian-950 px-2.5 py-1 text-[10px] font-semibold text-zinc-200 hover:border-cyan-500/50"
+          >
+            View Settings
+          </button>
           <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
             <button
               type="button"
@@ -709,78 +823,148 @@ export function LivingWorldPage() {
                   <Stars radius={58} depth={25} count={quality === "cinematic" ? 900 : 500} factor={2.2} fade speed={0.25} />
                 )}
 
-                <LabEnvironment3D
-                  quality={quality}
-                  paused={paused}
-                  timeOfDay={ambientPhase}
-                  floorNumber={hqMode ? activeFloor : 1}
-                />
-                <WorldDistricts3D
-                  locations={world?.locations ?? []}
-                  workstations={workstations}
-                  quality={quality}
-                  showLabels={!cinematicHud && quality !== "low" && cameraMode !== "follow" && cameraMode !== "desk" && cameraMode !== "third_person"}
-                  onSelectDistrict={(loc) => {
-                    setSelectedDistrict(loc);
-                    setCameraMode("district");
-                  }}
-                  onSelectWorkstation={(loc, ws) => {
-                    setSelectedDistrict(loc);
-                    if (ws) {
-                      setSelectedWorkstation(ws);
-                      setSelectedNodeDetail(null);
-                      setPanelOpen(true);
+                {sceneMode === "exterior" ? (
+                  <BuildingExterior3D
+                    quality={viewSettings.quality === "ultra" ? "ultra" : quality}
+                    timeOfDay={ambientPhase}
+                    animateEnvironment={viewSettings.environmentAnimations}
+                    doorOpenFactor={
+                      worldMode === "visitor" && Math.hypot(visitorPosRef.current.x, visitorPosRef.current.z - 12.5) < 7
+                        ? 1
+                        : 0
                     }
-                  }}
-                />
-                <NeuralCore3D
-                  activeRegion={activeRegion}
-                  quality={quality}
-                  speed={speed}
-                  paused={paused}
-                  graphNodes={graphNodes}
-                  graphEdges={graphEdges}
-                  selectedNodeId={selectedNodeDetail?.entity.id ?? null}
-                  onSelectNode={(node) => {
-                    void fetchLabEntityDetail(node.id).then((d) => {
-                      setSelectedNodeDetail(d);
-                      setSelectedWorkstation(null);
-                      setPanelOpen(true);
-                    });
-                  }}
-                />
-
-                {displayedAgents.map((agent, idx) => (
-                  <AgentCharacter3D
-                    key={agent.id}
-                    agent={agent}
-                    targetLocation={locationMap.get(agent.current_location_id)}
-                    selected={selectedAgent?.id === agent.id}
-                    onSelect={(ag) => {
-                      setSelectedAgentId(ag.id);
-                      setCameraMode("character_focus");
+                    onEnterLobby={() => {
+                      setSceneMode("interior");
+                      setActiveFloor(0);
+                      setCameraMode(
+                        worldMode === "visitor"
+                          ? visitorFirstPerson
+                            ? "first_person_visitor"
+                            : "third_person_visitor"
+                          : "overview"
+                      );
                     }}
-                    paused={paused}
-                    speed={speed}
-                    indexOffset={idx}
-                    quality={quality}
-                    showLabels={!cinematicHud}
-                    navGrid={navGrid}
-                    onDiagnostic={
-                      showDiag
-                        ? (d) =>
-                            setDiagnostics((prev) => ({
-                              ...prev,
-                              [d.agentId]: d,
-                            }))
-                        : undefined
-                    }
-                    agentPositionsRef={agentPositionsRef}
-                    agentYawsRef={agentYawsRef}
-                    controllersRef={controllersRef}
-                    totalAgents={displayedAgents.length || 10}
+                    onSelectFloor={(fl) => {
+                      if (worldMode === "visitor" && fl > viewSettings.visitorAllowedMaxFloor) {
+                        setElevatorBanner(`Visitor access restricted to Floors 0–${viewSettings.visitorAllowedMaxFloor}`);
+                        window.setTimeout(() => setElevatorBanner(null), 1800);
+                        return;
+                      }
+                      setSceneMode("interior");
+                      setActiveFloor(fl);
+                      setCameraMode(
+                        worldMode === "visitor"
+                          ? visitorFirstPerson
+                            ? "first_person_visitor"
+                            : "third_person_visitor"
+                          : "overview"
+                      );
+                    }}
                   />
-                ))}
+                ) : (
+                  <>
+                    <LabEnvironment3D
+                      quality={quality}
+                      paused={paused}
+                      timeOfDay={ambientPhase * viewSettings.indoorBrightness}
+                      floorNumber={hqMode ? activeFloor : 1}
+                      onExitToExterior={() => enterBuildingMode("exterior")}
+                      onOpenElevator={() => setVisitorDialog("elevator")}
+                    />
+                    <WorldDistricts3D
+                      locations={world?.locations ?? []}
+                      workstations={workstations}
+                      quality={quality}
+                      showLabels={!cinematicHud && quality !== "low" && cameraMode !== "follow" && cameraMode !== "desk" && cameraMode !== "third_person"}
+                      onSelectDistrict={(loc) => {
+                        setSelectedDistrict(loc);
+                        setCameraMode("district");
+                      }}
+                      onSelectWorkstation={(loc, ws) => {
+                        setSelectedDistrict(loc);
+                        if (ws) {
+                          setSelectedWorkstation(ws);
+                          setSelectedNodeDetail(null);
+                          setPanelOpen(true);
+                        }
+                      }}
+                    />
+                    <NeuralCore3D
+                      activeRegion={activeRegion}
+                      quality={quality}
+                      speed={speed}
+                      paused={paused}
+                      graphNodes={graphNodes}
+                      graphEdges={graphEdges}
+                      selectedNodeId={selectedNodeDetail?.entity.id ?? null}
+                      onSelectNode={(node) => {
+                        void fetchLabEntityDetail(node.id).then((d) => {
+                          setSelectedNodeDetail(d);
+                          setSelectedWorkstation(null);
+                          setPanelOpen(true);
+                        });
+                      }}
+                    />
+
+                    {displayedAgents.map((agent, idx) => (
+                      <AgentCharacter3D
+                        key={agent.id}
+                        agent={agent}
+                        targetLocation={locationMap.get(agent.current_location_id)}
+                        selected={selectedAgent?.id === agent.id}
+                        onSelect={(ag) => {
+                          setSelectedAgentId(ag.id);
+                          setCameraMode("character_focus");
+                        }}
+                        paused={paused}
+                        speed={speed}
+                        indexOffset={idx}
+                        quality={quality}
+                        showLabels={!cinematicHud}
+                        navGrid={navGrid}
+                        onDiagnostic={
+                          showDiag
+                            ? (d) =>
+                                setDiagnostics((prev) => ({
+                                  ...prev,
+                                  [d.agentId]: d,
+                                }))
+                            : undefined
+                        }
+                        agentPositionsRef={agentPositionsRef}
+                        agentYawsRef={agentYawsRef}
+                        controllersRef={controllersRef}
+                        totalAgents={displayedAgents.length || 10}
+                      />
+                    ))}
+                  </>
+                )}
+
+                <VisitorCharacter3D
+                  active={worldMode === "visitor"}
+                  sceneMode={sceneMode}
+                  floorNumber={activeFloor}
+                  locations={world?.locations ?? []}
+                  firstPerson={visitorFirstPerson}
+                  sensitivity={viewSettings.cameraSensitivity}
+                  paused={visitorPaused}
+                  visitorPosRef={visitorPosRef}
+                  visitorYawRef={visitorYawRef}
+                  onInteractPrompt={setVisitorPrompt}
+                  onPauseToggle={() => setVisitorPaused((p) => !p)}
+                  onInteractAction={(target) => {
+                    if (target === "enter_lobby") {
+                      setSceneMode("interior");
+                      setActiveFloor(0);
+                    } else if (target === "exit_exterior") {
+                      setSceneMode("exterior");
+                    } else if (target === "elevator") {
+                      setVisitorDialog("elevator");
+                    } else if (target === "reception") {
+                      setVisitorDialog("reception");
+                    }
+                  }}
+                />
 
                 <WorldPerfProbe onSample={showPerfHud ? setPerfSnap : undefined} />
                 <WorldCameraRig
@@ -791,8 +975,12 @@ export function LivingWorldPage() {
                   agentPositionsRef={agentPositionsRef}
                   agentYawsRef={agentYawsRef}
                   controlsRef={controlsRef}
-                  distanceScale={camDistance}
-                  fov={camFov}
+                  distanceScale={viewSettings.cameraDistance}
+                  fov={viewSettings.fov}
+                  smoothing={viewSettings.cameraSmoothing}
+                  visitorPosRef={visitorPosRef}
+                  visitorYawRef={visitorYawRef}
+                  isExterior={sceneMode === "exterior"}
                 />
                 <OrbitControls
                   ref={controlsRef}
@@ -1111,6 +1299,152 @@ export function LivingWorldPage() {
           latestObjective={latestObjective}
         />
       )}
+
+      {/* Visitor Context Prompt */}
+      {worldMode === "visitor" && visitorPrompt && !visitorPaused && (
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-full border border-emerald-400/60 bg-slate-950/90 px-4 py-1.5 text-xs font-semibold text-emerald-200 shadow-lg">
+          {visitorPrompt}
+        </div>
+      )}
+
+      {/* Visitor Controls Hint */}
+      {worldMode === "visitor" && (
+        <div className="pointer-events-none fixed bottom-20 left-4 z-20 rounded-lg border border-emerald-500/30 bg-slate-950/80 px-3 py-1.5 font-mono text-[10px] text-emerald-200">
+          VISITOR MODE (Read-Only) • WASD Move • Shift Run • Space Jump • E Interact • Esc Pause
+        </div>
+      )}
+
+      {/* Visitor Pause Menu */}
+      {worldMode === "visitor" && visitorPaused && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm">
+          <div className="w-80 rounded-2xl border border-zinc-700 bg-obsidian-900 p-5 text-center space-y-3 shadow-2xl">
+            <div className="text-sm font-bold text-zinc-100">NEURON Visitor Mode Paused</div>
+            <div className="text-xs text-zinc-400">
+              Active Location: {sceneMode === "exterior" ? "Building Exterior" : `Floor ${activeFloor}`}
+            </div>
+            <div className="flex flex-col gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisitorPaused(false)}
+                className="rounded-lg bg-emerald-500 py-1.5 text-xs font-semibold text-zinc-950"
+              >
+                Resume Exploration
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVisitorPaused(false);
+                  setSettingsOpen(true);
+                }}
+                className="rounded-lg border border-zinc-700 py-1.5 text-xs text-zinc-200"
+              >
+                View & Graphics Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => enterBuildingMode("office")}
+                className="rounded-lg border border-rose-500/40 py-1.5 text-xs text-rose-300"
+              >
+                Exit Visitor Mode
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Corporate Elevator Floor Picker Modal */}
+      {visitorDialog === "elevator" && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm">
+          <div className="w-96 rounded-2xl border border-cyan-500/40 bg-obsidian-900 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-cyan-200">NEURON TITAN X — Corporate Elevator</span>
+              <button type="button" onClick={() => setVisitorDialog(null)} className="text-xs text-zinc-400">
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((fl) => {
+                const locked = worldMode === "visitor" && fl > viewSettings.visitorAllowedMaxFloor;
+                return (
+                  <button
+                    key={fl}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      switchFloor(fl);
+                      setVisitorDialog(null);
+                    }}
+                    className={`rounded-lg border py-2 text-xs font-semibold ${
+                      activeFloor === fl
+                        ? "border-cyan-400 bg-cyan-500/25 text-cyan-100"
+                        : locked
+                        ? "border-zinc-800 bg-zinc-950 text-zinc-600 cursor-not-allowed"
+                        : "border-zinc-700 bg-obsidian-950 text-zinc-200 hover:border-cyan-500/50"
+                    }`}
+                  >
+                    {fl === 0 ? "G Lobby" : fl === 10 ? "10 Exec" : `Floor ${fl}`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ground Floor Reception & CEO Meeting Request Modal */}
+      {visitorDialog === "reception" && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm">
+          <div className="w-96 rounded-2xl border border-amber-500/40 bg-obsidian-900 p-5 space-y-3 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-amber-200">NEURON Headquarters Reception</span>
+              <button type="button" onClick={() => setVisitorDialog(null)} className="text-zinc-400">
+                Close
+              </button>
+            </div>
+            <p className="text-zinc-300">
+              Welcome to NEURON TITAN X. Our 120 autonomous AI employees operate across 12 departments and 11 floors.
+              Visitors have read-only access to explore permitted floors and observe agents.
+            </p>
+            {ceoRequestNote && (
+              <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-2 text-emerald-200">
+                {ceoRequestNote}
+              </div>
+            )}
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setCeoRequestNote("Meeting request logged for CEO (Floor 10 Executive Headquarters).");
+                }}
+                className="flex-1 rounded-lg bg-amber-500 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                Request CEO Meeting
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVisitorDialog("elevator");
+                }}
+                className="rounded-lg border border-cyan-500/40 px-3 py-1.5 text-cyan-200"
+              >
+                Use Elevator
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <LivingWorldSettingsModal
+        open={settingsOpen}
+        current={viewSettings}
+        previous={previousSettings}
+        liveFps={perfSnap?.fps}
+        onApply={(next) => {
+          setViewSettings(next);
+          saveLivingWorldSettings(next);
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }
