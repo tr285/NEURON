@@ -25,6 +25,7 @@ import type {
   ProjectSummary,
   SettingItem,
   TechnicalReport,
+  WorldAgent,
   WorldMessage,
   WorldSettings,
   WorldStateResponse,
@@ -43,9 +44,9 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, timeoutMs = 10000): Promise<T> {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -327,7 +328,7 @@ export interface AiProvidersStatusResponse {
     provider_type: string;
     base_url: string;
     enabled: boolean;
-    has_key?: boolean;
+    has_api_key?: boolean;
     allow_paid: boolean;
     status?: string;
   }>;
@@ -428,6 +429,29 @@ export function resetWorldSimulation(): Promise<WorldStateResponse> {
 export function updateWorldSettings(payload: Partial<WorldSettings>): Promise<WorldSettings> {
   return request<WorldSettings>("/world/settings", {
     method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function pauseWorldAgent(agentId: string): Promise<WorldAgent> {
+  return request<WorldAgent>(`/world/agents/${encodeURIComponent(agentId)}/pause`, { method: "POST" });
+}
+
+export function resumeWorldAgent(agentId: string): Promise<WorldAgent> {
+  return request<WorldAgent>(`/world/agents/${encodeURIComponent(agentId)}/resume`, { method: "POST" });
+}
+
+export function commandWorldAgent(
+  agentId: string,
+  payload: {
+    action: "move" | "return_home" | "interact" | "assign_task";
+    location_id?: string | null;
+    objective?: string | null;
+    project_id?: string | null;
+  }
+): Promise<WorldAgent> {
+  return request<WorldAgent>(`/world/agents/${encodeURIComponent(agentId)}/command`, {
+    method: "POST",
     body: JSON.stringify(payload),
   });
 }
@@ -651,13 +675,64 @@ export function toggleOnlineProvider(providerName: string, enabled: boolean) {
 }
 
 export function testOnlineProvider(providerName: string) {
-  return request<{ provider: string; healthy: boolean; latency_ms?: number; reason?: string }>(
-    "/models/providers/test",
-    {
-      method: "POST",
-      body: JSON.stringify({ provider_name: providerName }),
-    }
-  );
+  return request<{
+    provider: string;
+    healthy: boolean;
+    latency_ms?: number;
+    reason?: string;
+    discovered_models?: number;
+  }>("/models/providers/test", {
+    method: "POST",
+    body: JSON.stringify({ provider_name: providerName }),
+  }, 30000);
+}
+
+export function deleteProviderKey(providerName: string) {
+  return request<import("./types").OnlineProviderInfo>(`/models/providers/${providerName}/key`, {
+    method: "DELETE",
+  });
+}
+
+export interface ModelLabSettings {
+  offline_mode: boolean;
+  selected_openrouter_model: string;
+  free_only_enforced: boolean;
+  allow_paid: boolean;
+}
+
+export function fetchModelSettings() {
+  return request<ModelLabSettings>("/models/settings");
+}
+
+export function updateModelSettings(payload: {
+  offline_mode?: boolean;
+  selected_openrouter_model?: string;
+}) {
+  return request<ModelLabSettings>("/models/settings", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function runFreeModelInference(payload: {
+  prompt: string;
+  provider_name?: string;
+  model_id?: string;
+  max_tokens?: number;
+}) {
+  return request<{
+    provider: string;
+    model: string;
+    text: string;
+    latency_ms: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    is_free_tier: boolean;
+    cost_usd: number;
+  }>("/models/infer", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }, 65000);
 }
 
 export function fetchCodingProjects() {
@@ -692,14 +767,14 @@ export function createCodingTask(payload: {
   return request<import("./types").CodingTaskRecord>("/coding/tasks", {
     method: "POST",
     body: JSON.stringify(payload),
-  });
+  }, 90000);
 }
 
 export function approveCodingTask(taskId: string) {
   return request<import("./types").CodingTaskRecord>(`/coding/tasks/${taskId}/approve`, {
     method: "POST",
     body: JSON.stringify({ user_approved: true }),
-  });
+  }, 90000);
 }
 
 export function cancelCodingTask(taskId: string) {
@@ -877,4 +952,262 @@ export function approveExperiment(experimentId: string) {
     method: "POST",
     body: JSON.stringify({ user_approved: true }),
   });
+}
+
+// =========================================================================
+// NEURON TITAN X — 120-Employee Virtual AI Company API
+// =========================================================================
+
+export interface CompanyFloor {
+  id: string;
+  floor_number: number;
+  name: string;
+  purpose: string;
+  department_ids_json: string;
+  capacity: number;
+  employee_count?: number;
+  active_count?: number;
+}
+
+export interface CompanyDepartment {
+  id: string;
+  department_number: number;
+  name: string;
+  floor_number: number;
+  manager_employee_id: string;
+  mission: string;
+  employee_count?: number;
+  active_count?: number;
+}
+
+export interface CompanyEmployee {
+  id: string;
+  employee_number: number;
+  name: string;
+  role: string;
+  department_id: string;
+  floor_number: number;
+  manager_id: string | null;
+  personality_json: string;
+  skills_json: string;
+  instructions: string;
+  allowed_tools_json: string;
+  memory_namespace: string;
+  workstation_id: string;
+  appearance_id: string;
+  voice_profile_json: string;
+  status: string;
+  is_paused: number;
+  current_task_id: string | null;
+  tasks_completed: number;
+  tasks_failed: number;
+}
+
+export interface CompanyTask {
+  id: string;
+  project_id: string;
+  assigned_employee_id: string;
+  department_id: string;
+  title: string;
+  description: string;
+  priority: number;
+  status: string;
+  dependencies_json: string;
+  requires_approval: number;
+  approved_by: string | null;
+  result_summary: string;
+  validation_passed: number;
+  error_message: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface CompanyProject {
+  id: string;
+  title: string;
+  objective: string;
+  status: string;
+  created_by: string;
+  summary: string;
+  created_at: string;
+  completed_at: string | null;
+  tasks?: CompanyTask[];
+}
+
+export interface CompanyDashboard {
+  summary: {
+    total_employees: number;
+    online: number;
+    idle: number;
+    active: number;
+    blocked: number;
+    failed: number;
+    paused: number;
+    departments_count: number;
+    floors_count: number;
+    pending_approvals: number;
+    pending_proposals: number;
+  };
+  floors: CompanyFloor[];
+  departments: CompanyDepartment[];
+  recent_projects: CompanyProject[];
+  pending_approvals: CompanyTask[];
+}
+
+export interface CompanyLearningRecord {
+  id: string;
+  scope: string;
+  scope_id: string;
+  source_type: string;
+  title: string;
+  lesson_content: string;
+  stage: string;
+  confidence_score: number;
+  trusted: number;
+  version: number;
+  created_at: string;
+}
+
+export interface CompanyProposal {
+  id: string;
+  employee_id: string;
+  proposed_instruction: string;
+  rationale: string;
+  status: string;
+  reviewed_by: string | null;
+  created_at: string;
+}
+
+export function fetchCompanyDashboard() {
+  return request<CompanyDashboard>("/company/dashboard");
+}
+
+export function fetchCompanyFloors() {
+  return request<{ floors: CompanyFloor[] }>("/company/floors");
+}
+
+export function fetchCompanyFloorDetail(floorNumber: number) {
+  return request<{ floor: CompanyFloor; departments: CompanyDepartment[]; employees: CompanyEmployee[] }>(
+    `/company/floors/${floorNumber}`
+  );
+}
+
+export function fetchCompanyEmployees(params?: {
+  department_id?: string;
+  floor_number?: number;
+  status?: string;
+  search?: string;
+  limit?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.department_id) sp.set("department_id", params.department_id);
+  if (params?.floor_number !== undefined) sp.set("floor_number", String(params.floor_number));
+  if (params?.status) sp.set("status", params.status);
+  if (params?.search) sp.set("search", params.search);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
+  return request<{ employees: CompanyEmployee[]; count: number }>(`/company/employees${qs}`);
+}
+
+export function fetchCompanyEmployeeDetail(empId: string) {
+  return request<{ employee: CompanyEmployee; recent_tasks: CompanyTask[] }>(`/company/employees/${empId}`);
+}
+
+export function pauseCompanyEmployee(empId: string) {
+  return request<CompanyEmployee>(`/company/employees/${empId}/pause`, { method: "POST" });
+}
+
+export function resumeCompanyEmployee(empId: string) {
+  return request<CompanyEmployee>(`/company/employees/${empId}/resume`, { method: "POST" });
+}
+
+export function dispatchCompanyObjective(objective: string, title?: string, executeNow = true) {
+  return request<CompanyProject>("/company/objectives", {
+    method: "POST",
+    body: JSON.stringify({ objective, title, execute_now: executeNow }),
+  });
+}
+
+export function fetchCompanyProjects(limit = 20) {
+  return request<{ projects: CompanyProject[] }>(`/company/projects?limit=${limit}`);
+}
+
+export function fetchCompanyProjectDetail(cprojId: string) {
+  return request<CompanyProject>(`/company/projects/${cprojId}`);
+}
+
+export function approveCompanyTask(taskId: string) {
+  return request<CompanyProject>(`/company/tasks/${taskId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ approved_by: "super_admin" }),
+  });
+}
+
+export function cancelCompanyTask(taskId: string) {
+  return request<CompanyTask>(`/company/tasks/${taskId}/cancel`, { method: "POST" });
+}
+
+export function fetchCompanyMessages(channelId?: string, limit = 60) {
+  const qs = channelId ? `?channel_id=${encodeURIComponent(channelId)}&limit=${limit}` : `?limit=${limit}`;
+  return request<{ messages: Array<Record<string, unknown>> }>(`/company/messages${qs}`);
+}
+
+export function holdCeoAllHands(title: string, agenda: string) {
+  return request<{ channel_id: string; messages_count: number }>("/company/meetings/all-hands", {
+    method: "POST",
+    body: JSON.stringify({ title, agenda }),
+  });
+}
+
+export function fetchCompanyLearning(scope?: string) {
+  const qs = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  return request<{ records: CompanyLearningRecord[] }>(`/company/learning${qs}`);
+}
+
+export function createCompanyLearning(payload: {
+  scope: string;
+  scope_id: string;
+  source_type: string;
+  title: string;
+  lesson_content: string;
+  trusted?: boolean;
+}) {
+  return request<CompanyLearningRecord>("/company/learning", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCompanyLearning(lessonId: string) {
+  return request<{ deleted: boolean }>(`/company/learning/${lessonId}`, { method: "DELETE" });
+}
+
+export function fetchCompanyProposals(status?: string) {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request<{ proposals: CompanyProposal[] }>(`/company/learning/proposals${qs}`);
+}
+
+export function reviewCompanyProposal(proposalId: string, approved: boolean) {
+  return request<CompanyProposal>(`/company/learning/proposals/${proposalId}/review`, {
+    method: "POST",
+    body: JSON.stringify({ approved, reviewed_by: "super_admin" }),
+  });
+}
+
+export function speakCompanyVoice(employeeId: string, text: string, priorityCategory = "agent_conversation") {
+  return request<{ id: string; voice_name: string; speaking_rate_wpm: number; status: string }>(
+    "/company/voice/speak",
+    {
+      method: "POST",
+      body: JSON.stringify({ employee_id: employeeId, text, priority_category: priorityCategory }),
+    }
+  );
+}
+
+export function interruptCompanyVoice() {
+  return request<{ interrupted: boolean }>("/company/voice/interrupt", { method: "POST" });
+}
+
+export function fetchCompanyAuditLogs(limit = 60) {
+  return request<{ logs: Array<Record<string, unknown>> }>(`/company/audit-logs?limit=${limit}`);
 }

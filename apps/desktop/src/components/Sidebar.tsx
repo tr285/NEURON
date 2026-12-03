@@ -1,6 +1,7 @@
 import {
   Activity,
   Brain,
+  Building2,
   Cpu,
   Database,
   FileText,
@@ -13,8 +14,10 @@ import {
   Radio,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Terminal,
+  UserCircle,
 } from "lucide-react";
 import { toggleFloatingWindow } from "../lib/tauri";
 import type { NavSection } from "../lib/types";
@@ -36,6 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "coding", label: "Autonomous Coding", icon: Terminal },
   { id: "product", label: "Product Intel", icon: Sparkles },
   { id: "organization", label: "Organization", icon: Layers },
+  { id: "company", label: "Company HQ", icon: Building2 },
   { id: "director", label: "Director Mode", icon: ShieldAlert },
   { id: "mac_twin", label: "Mac Twin & Cmd", icon: Terminal },
   { id: "world", label: "Living World", icon: Globe },
@@ -49,6 +53,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: "reports", label: "Reports", icon: FileText },
   { id: "antigravity", label: "Antigravity", icon: Sparkles },
   { id: "activity", label: "Activity", icon: Radio },
+  { id: "account", label: "Account", icon: UserCircle },
+  { id: "admin", label: "Super Admin", icon: ShieldCheck },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 

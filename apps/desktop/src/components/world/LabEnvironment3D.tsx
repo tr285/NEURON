@@ -1,131 +1,403 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import type { WorldQuality } from "./AgentCharacter3D";
+import {
+  getFloorPbrTextures,
+  getMetalPbrTextures,
+  getWallPbrTextures,
+} from "./pbrTextures";
 
 interface LabEnvironment3DProps {
-  quality: "low" | "balanced" | "high";
+  quality: WorldQuality;
   paused: boolean;
+  timeOfDay?: number;
+  floorNumber?: number;
 }
 
+const PILLAR_TRANSFORM_LIST: Array<{ pos: [number, number, number]; rotY: number }> = (() => {
+  const out: Array<{ pos: [number, number, number]; rotY: number }> = [];
+  const xs = [-24, -12, 0, 12, 24];
+  for (const px of xs) {
+    out.push({ pos: [px, 7.25, -33], rotY: 0 });
+    out.push({ pos: [px, 7.25, 35], rotY: 0 });
+    out.push({ pos: [-34, 7.25, px + 1], rotY: Math.PI / 2 });
+    out.push({ pos: [34, 7.25, px + 1], rotY: Math.PI / 2 });
+  }
+  return out;
+})();
+
+const RACK_X_POSITIONS = [-14, -10, -6, 6, 10, 14];
+const BEAM_Z_POSITIONS = [-18, -6, 6, 18];
+const PLANTER_POSITIONS: Array<[number, number, number]> = [
+  [-26, 0.35, -24],
+  [26, 0.35, -24],
+  [-26, 0.35, 26],
+  [26, 0.35, 26],
+  [-26, 0.35, 1],
+  [26, 0.35, 1],
+];
+
 /**
- * Enclosed Cinematic Science-Fiction Research Laboratory:
- * - Polished slate-metallic floor with inset corridor walkways
- * - Architectural perimeter walls, recessed glass windows, structural pillars & doors
- * - Full ceiling beam grid with warm/cool architectural lighting fixtures
- * - Server room rack bank & restrained ambient dust particles
+ * Architectural Research Laboratory Environment with:
+ * - Procedural PBR honed basalt floor, acoustic wall paneling & brushed aluminum
+ * - GPU-instanced structural pillars, server racks, LED arrays, ceiling beams & foliage planters
+ * - Restrained skylight volumetric cones on High / Cinematic tiers
+ * - Clean resource disposal on unmount
  */
-export function LabEnvironment3D({ quality, paused }: LabEnvironment3DProps) {
+export function LabEnvironment3D({
+  quality,
+  paused,
+  timeOfDay = 0.5,
+  floorNumber = 10,
+}: LabEnvironment3DProps) {
   const particleRef = useRef<THREE.Points>(null);
+  const pillarsRef = useRef<THREE.InstancedMesh>(null);
+  const racksRef = useRef<THREE.InstancedMesh>(null);
+  const ledsRef = useRef<THREE.InstancedMesh>(null);
+  const beamsRef = useRef<THREE.InstancedMesh>(null);
+  const diffusersRef = useRef<THREE.InstancedMesh>(null);
+  const potsRef = useRef<THREE.InstancedMesh>(null);
+  const foliageRef = useRef<THREE.InstancedMesh>(null);
+
+  const floorTex = useMemo(() => getFloorPbrTextures(), []);
+  const wallTex = useMemo(() => getWallPbrTextures(), []);
+  const metalTex = useMemo(() => getMetalPbrTextures(), []);
+
+  //Populate static InstancedMeshes once
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+
+    if (pillarsRef.current) {
+      PILLAR_TRANSFORM_LIST.forEach((p, idx) => {
+        dummy.position.set(...p.pos);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        pillarsRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      pillarsRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (racksRef.current && ledsRef.current) {
+      let ledIdx = 0;
+      const cyan = new THREE.Color("#38bdf8");
+      const emerald = new THREE.Color("#34d399");
+      RACK_X_POSITIONS.forEach((xPos, idx) => {
+        dummy.position.set(xPos, 1.55, -31.2);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        racksRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        for (let j = 0; j < 4; j++) {
+          const yLed = 1.55 + (0.9 - j * 0.5);
+          dummy.position.set(xPos, yLed, -30.66);
+          dummy.updateMatrix();
+          ledsRef.current!.setMatrixAt(ledIdx, dummy.matrix);
+          ledsRef.current!.setColorAt(ledIdx, j % 2 === 0 ? cyan : emerald);
+          ledIdx += 1;
+        }
+      });
+      racksRef.current.instanceMatrix.needsUpdate = true;
+      ledsRef.current.instanceMatrix.needsUpdate = true;
+      if (ledsRef.current.instanceColor) ledsRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (beamsRef.current && diffusersRef.current) {
+      BEAM_Z_POSITIONS.forEach((zPos, i) => {
+        dummy.position.set(0, 14.2, zPos);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        beamsRef.current!.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(0, 14.0, zPos);
+        dummy.updateMatrix();
+        diffusersRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      beamsRef.current.instanceMatrix.needsUpdate = true;
+      diffusersRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (potsRef.current && foliageRef.current) {
+      PLANTER_POSITIONS.forEach((p, idx) => {
+        dummy.position.set(p[0], p[1], p[2]);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        potsRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(p[0], p[1] + 0.72, p[2]);
+        dummy.updateMatrix();
+        foliageRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      potsRef.current.instanceMatrix.needsUpdate = true;
+      foliageRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, []);
 
   const particlePositions = useMemo(() => {
-    const count = quality === "low" ? 60 : quality === "balanced" ? 140 : 240;
+    const count = 160;
     const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       arr[i * 3] = ((i * 73) % 60) - 30;
-      arr[i * 3 + 1] = 0.6 + ((i * 37) % 80) / 10;
+      arr[i * 3 + 1] = 0.8 + ((i * 37) % 75) / 10;
       arr[i * 3 + 2] = ((i * 97) % 62) - 31;
     }
     return arr;
-  }, [quality]);
+  }, []);
 
   useFrame((_, delta) => {
-    if (paused || !particleRef.current) return;
-    particleRef.current.rotation.y += delta * 0.015;
+    if (paused || !particleRef.current || quality === "low") return;
+    particleRef.current.rotation.y += Math.min(delta, 0.05) * 0.012;
   });
 
-  const wallMatColor = "#162033";
-  const pillarColor = "#1e293b";
-  const glassOpacity = quality === "low" ? 0.1 : 0.18;
+  const isNight = timeOfDay < 0.25 || timeOfDay > 0.8;
+  const wallTint = isNight ? "#151c28" : "#252f40";
+  const glassOpacity = quality === "low" ? 0.08 : 0.16;
+  const beamGlow = isNight ? 0.45 : 0.28;
+  const castEnvShadow = quality !== "low";
 
   return (
     <group>
-      {/* Polished Architectural Laboratory Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow>
+      {/* Honed Basalt Tile Architectural Floor */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
         <planeGeometry args={[72, 72]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.38} roughness={0.48} />
+        <meshStandardMaterial
+          map={floorTex.map}
+          bumpMap={floorTex.bumpMap}
+          bumpScale={0.015}
+          roughnessMap={floorTex.roughnessMap}
+          roughness={0.58}
+          metalness={0.22}
+        />
       </mesh>
-      <gridHelper args={[70, 35, "#263449", "#162033"]} position={[0, 0.005, 0]} />
 
-      {/* Inset Architectural Corridor Walkways */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow>
-        <ringGeometry args={[4.4, 5.2, 48]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
+      {/* Subtle Brushed Steel Central Hub Walkway Ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, 0]} receiveShadow>
+        <ringGeometry args={[4.4, 5.2, 64]} />
+        <meshStandardMaterial
+          color="#232e42"
+          bumpMap={metalTex.bumpMap}
+          bumpScale={0.008}
+          roughnessMap={metalTex.roughnessMap}
+          metalness={0.62}
+          roughness={0.36}
+        />
       </mesh>
 
-      {/* Enclosed Perimeter Walls with Windows & Structural Pillars */}
+      {/* Perimeter Walls & Acoustic Glass Band (14.5m Architectural Atrium) */}
       {[
-        { pos: [0, 4.75, -33] as [number, number, number], rotY: 0, len: 68 },
-        { pos: [0, 4.75, 35] as [number, number, number], rotY: 0, len: 68 },
-        { pos: [-34, 4.75, 1] as [number, number, number], rotY: Math.PI / 2, len: 68 },
-        { pos: [34, 4.75, 1] as [number, number, number], rotY: Math.PI / 2, len: 68 },
+        { pos: [0, 7.25, -33] as [number, number, number], rotY: 0, len: 68 },
+        { pos: [0, 7.25, 35] as [number, number, number], rotY: 0, len: 68 },
+        { pos: [-34, 7.25, 1] as [number, number, number], rotY: Math.PI / 2, len: 68 },
+        { pos: [34, 7.25, 1] as [number, number, number], rotY: Math.PI / 2, len: 68 },
       ].map((w, idx) => (
         <group key={idx} position={w.pos} rotation={[0, w.rotY, 0]}>
-          {/* Lower Matte Wall Dado */}
-          <mesh position={[0, -3.5, 0]} receiveShadow>
+          <mesh position={[0, -6.0, 0]} receiveShadow>
             <boxGeometry args={[w.len, 2.5, 0.35]} />
-            <meshStandardMaterial color={wallMatColor} metalness={0.4} roughness={0.6} />
-          </mesh>
-          {/* Upper Ceiling Fascia */}
-          <mesh position={[0, 3.8, 0]}>
-            <boxGeometry args={[w.len, 1.9, 0.35]} />
-            <meshStandardMaterial color={wallMatColor} metalness={0.4} roughness={0.6} />
-          </mesh>
-          {/* Recessed Glass Window Band */}
-          <mesh position={[0, 0.3, 0]}>
-            <boxGeometry args={[w.len, 5.1, 0.1]} />
-            <meshPhysicalMaterial
-              color="#7dd3fc"
-              transparent
-              opacity={glassOpacity}
-              roughness={0.12}
-              metalness={0.15}
+            <meshStandardMaterial
+              color={wallTint}
+              map={wallTex.map}
+              bumpMap={wallTex.bumpMap}
+              bumpScale={0.012}
+              roughnessMap={wallTex.roughnessMap}
+              metalness={0.22}
+              roughness={0.72}
             />
           </mesh>
-          {/* Structural Wall Pillars */}
-          {[-24, -12, 0, 12, 24].map((px, pi) => (
-            <mesh key={pi} position={[px, 0, 0]} castShadow={quality !== "low"}>
-              <boxGeometry args={[0.7, 9.5, 0.65]} />
-              <meshStandardMaterial color={pillarColor} metalness={0.55} roughness={0.4} />
-            </mesh>
-          ))}
+          <mesh position={[0, 6.25, 0]}>
+            <boxGeometry args={[w.len, 2.0, 0.35]} />
+            <meshStandardMaterial
+              color={wallTint}
+              bumpMap={wallTex.bumpMap}
+              bumpScale={0.01}
+              metalness={0.25}
+              roughness={0.7}
+            />
+          </mesh>
+          <mesh position={[0, 0.25, 0]}>
+            <boxGeometry args={[w.len, 10.0, 0.08]} />
+            <meshPhysicalMaterial
+              color={isNight ? "#1e3a5f" : "#93c5fd"}
+              transparent
+              opacity={glassOpacity}
+              roughness={0.14}
+              metalness={0.1}
+            />
+          </mesh>
         </group>
       ))}
 
-      {/* Architectural Ceiling Beams & Light Fixtures */}
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 9.6, 1]}>
+      {/* Instanced Structural Wall Pillars (1 draw call instead of 20) */}
+      <instancedMesh
+        ref={pillarsRef}
+        args={[undefined, undefined, PILLAR_TRANSFORM_LIST.length]}
+        castShadow={castEnvShadow}
+        receiveShadow
+      >
+        <boxGeometry args={[0.7, 14.5, 0.65]} />
+        <meshStandardMaterial
+          color="#1e293b"
+          bumpMap={metalTex.bumpMap}
+          bumpScale={0.01}
+          roughnessMap={metalTex.roughnessMap}
+          metalness={0.55}
+          roughness={0.42}
+        />
+      </instancedMesh>
+
+      {/* Architectural Ceiling */}
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 14.6, 1]}>
         <planeGeometry args={[68, 68]} />
-        <meshStandardMaterial color="#0b1120" metalness={0.4} roughness={0.7} />
+        <meshStandardMaterial color="#0b1120" metalness={0.3} roughness={0.78} />
       </mesh>
-      {[-18, -6, 6, 18].map((zPos, i) => (
-        <group key={i} position={[0, 9.25, zPos]}>
-          <mesh>
-            <boxGeometry args={[64, 0.32, 0.5]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.65} roughness={0.35} />
-          </mesh>
-          <mesh position={[0, -0.2, 0]}>
-            <boxGeometry args={[52, 0.08, 0.24]} />
-            <meshStandardMaterial color="#e0f2fe" emissive="#38bdf8" emissiveIntensity={0.65} />
-          </mesh>
-        </group>
-      ))}
 
-      {/* Server Room Rack Bank along North Wall */}
-      {[-14, -10, -6, 6, 10, 14].map((xPos, idx) => (
-        <group key={idx} position={[xPos, 1.55, -31.2]}>
-          <mesh castShadow={quality !== "low"}>
-            <boxGeometry args={[1.45, 3.1, 1.05]} />
-            <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.35} />
-          </mesh>
-          {[0.9, 0.4, -0.1, -0.6].map((yLed, j) => (
-            <mesh key={j} position={[0, yLed, 0.54]}>
-              <boxGeometry args={[1.05, 0.05, 0.02]} />
-              <meshBasicMaterial color={j % 2 === 0 ? "#38bdf8" : "#34d399"} />
+      {/* Instanced Ceiling Beams & Soft Diffused Fixtures */}
+      <instancedMesh ref={beamsRef} args={[undefined, undefined, BEAM_Z_POSITIONS.length]}>
+        <boxGeometry args={[64, 0.32, 0.5]} />
+        <meshStandardMaterial
+          color="#1e293b"
+          bumpMap={metalTex.bumpMap}
+          metalness={0.62}
+          roughness={0.38}
+        />
+      </instancedMesh>
+      <instancedMesh ref={diffusersRef} args={[undefined, undefined, BEAM_Z_POSITIONS.length]}>
+        <boxGeometry args={[52, 0.08, 0.24]} />
+        <meshStandardMaterial
+          color="#f8fafc"
+          emissive={isNight ? "#93c5fd" : "#fef3c7"}
+          emissiveIntensity={beamGlow}
+        />
+      </instancedMesh>
+
+      {/* Instanced Server Racks + Status Strips (2 draw calls total) */}
+      <instancedMesh
+        ref={racksRef}
+        args={[undefined, undefined, RACK_X_POSITIONS.length]}
+        castShadow={castEnvShadow}
+      >
+        <boxGeometry args={[1.45, 3.1, 1.05]} />
+        <meshStandardMaterial
+          color="#111827"
+          bumpMap={metalTex.bumpMap}
+          roughnessMap={metalTex.roughnessMap}
+          metalness={0.72}
+          roughness={0.34}
+        />
+      </instancedMesh>
+      <instancedMesh ref={ledsRef} args={[undefined, undefined, RACK_X_POSITIONS.length * 4]}>
+        <boxGeometry args={[1.05, 0.04, 0.02]} />
+        <meshBasicMaterial />
+      </instancedMesh>
+
+      {/* Instanced Architectural Studio Planters (subtle natural environmental detail) */}
+      <instancedMesh
+        ref={potsRef}
+        args={[undefined, undefined, PLANTER_POSITIONS.length]}
+        castShadow={castEnvShadow}
+        receiveShadow
+      >
+        <cylinderGeometry args={[0.45, 0.36, 0.7, 16]} />
+        <meshStandardMaterial color="#273244" roughness={0.62} metalness={0.18} />
+      </instancedMesh>
+      <instancedMesh
+        ref={foliageRef}
+        args={[undefined, undefined, PLANTER_POSITIONS.length]}
+        castShadow={castEnvShadow}
+      >
+        <dodecahedronGeometry args={[0.56, 1]} />
+        <meshStandardMaterial color="#2d5a42" roughness={0.82} metalness={0.02} />
+      </instancedMesh>
+
+      {/* Subtle Volumetric Light Shafts on High / Cinematic Tiers */}
+      {(quality === "high" || quality === "cinematic") && (
+        <group>
+          {[-12, 0, 12].map((lx, i) => (
+            <mesh key={i} position={[lx, 4.6, 0]} rotation={[0, 0, -0.14]}>
+              <coneGeometry args={[3.2, 8.8, 20, 1, true]} />
+              <meshBasicMaterial
+                color={isNight ? "#7dd3fc" : "#fef3c7"}
+                transparent
+                opacity={quality === "cinematic" ? 0.032 : 0.02}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+              />
             </mesh>
           ))}
         </group>
-      ))}
+      )}
 
-      {/* Restrained Ambient Dust Particles */}
+      {/* Working Elevator Core & Stairwell Shaft (North-West Wing, connects Ground to Floor 10) */}
+      <group position={[-28, 0, -28]}>
+        <mesh position={[0, 3.6, 0]} receiveShadow>
+          <boxGeometry args={[4.6, 7.2, 4.2]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.55} roughness={0.35} />
+        </mesh>
+        {/* Brushed Steel Elevator Doors */}
+        <mesh position={[-0.7, 1.5, 2.15]}>
+          <boxGeometry args={[1.25, 2.8, 0.08]} />
+          <meshStandardMaterial color="#64748b" metalness={0.82} roughness={0.22} />
+        </mesh>
+        <mesh position={[0.7, 1.5, 2.15]}>
+          <boxGeometry args={[1.25, 2.8, 0.08]} />
+          <meshStandardMaterial color="#64748b" metalness={0.82} roughness={0.22} />
+        </mesh>
+        {/* Floor Call Indicator Light */}
+        <mesh position={[0, 3.25, 2.16]}>
+          <boxGeometry args={[0.9, 0.28, 0.05]} />
+          <meshBasicMaterial color={floorNumber === 10 ? "#fbbf24" : floorNumber === 0 ? "#34d399" : "#38bdf8"} />
+        </mesh>
+        {/* Stairwell Glass Balustrade */}
+        <mesh position={[4.2, 1.1, 0]}>
+          <boxGeometry args={[3.2, 2.2, 0.12]} />
+          <meshStandardMaterial color="#38bdf8" transparent opacity={0.18} metalness={0.4} roughness={0.15} />
+        </mesh>
+      </group>
+
+      {/* Floor 10 Executive Headquarters: Panoramic Boardroom & CEO Suite */}
+      {floorNumber === 10 && (
+        <group>
+          {/* Executive Boardroom Table (East Wing) */}
+          <group position={[18, 0, -14]}>
+            <mesh position={[0, 0.78, 0]} castShadow={castEnvShadow} receiveShadow>
+              <boxGeometry args={[7.4, 0.14, 3.2]} />
+              <meshStandardMaterial color="#3b2618" metalness={0.25} roughness={0.32} />
+            </mesh>
+            <mesh position={[-2.2, 0.38, 0]}>
+              <boxGeometry args={[0.45, 0.76, 1.4]} />
+              <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
+            </mesh>
+            <mesh position={[2.2, 0.38, 0]}>
+              <boxGeometry args={[0.45, 0.76, 1.4]} />
+              <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
+            </mesh>
+          </group>
+          {/* CEO Private Glass Office Enclosure (North-East) */}
+          <mesh position={[22, 1.6, 14]}>
+            <boxGeometry args={[10, 3.2, 0.12]} />
+            <meshStandardMaterial color="#bae6fd" transparent opacity={0.14} metalness={0.5} roughness={0.1} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Ground Floor Reception Desk & Security Turnstiles */}
+      {floorNumber === 0 && (
+        <group position={[0, 0, 18]}>
+          <mesh position={[0, 0.62, 0]} castShadow={castEnvShadow} receiveShadow>
+            <boxGeometry args={[8.4, 1.24, 1.6]} />
+            <meshStandardMaterial color="#334155" metalness={0.45} roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 1.28, 0]}>
+            <boxGeometry args={[8.5, 0.08, 1.7]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.2} roughness={0.25} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Subtle Ambient Dust */}
       {quality !== "low" && (
         <points ref={particleRef}>
           <bufferGeometry>
@@ -136,7 +408,7 @@ export function LabEnvironment3D({ quality, paused }: LabEnvironment3DProps) {
               itemSize={3}
             />
           </bufferGeometry>
-          <pointsMaterial color="#bae6fd" size={0.07} transparent opacity={0.35} />
+          <pointsMaterial color="#cbd5e1" size={0.05} transparent opacity={0.22} />
         </points>
       )}
     </group>

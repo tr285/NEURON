@@ -3,6 +3,7 @@ export type NavSection =
   | "coding"
   | "product"
   | "organization"
+  | "company"
   | "director"
   | "mac_twin"
   | "overview"
@@ -16,6 +17,8 @@ export type NavSection =
   | "reports"
   | "antigravity"
   | "activity"
+  | "account"
+  | "admin"
   | "settings";
 
 export interface OnlineModelCapability {
@@ -590,6 +593,7 @@ export interface WorldAgent {
   state: string;
   status_message: string;
   project_id: string | null;
+  is_paused?: number;
   updated_at: string;
 }
 
@@ -617,7 +621,7 @@ export interface WorldMessage {
 export interface WorldSettings {
   is_paused: number;
   simulation_speed: number;
-  quality_preset: "low" | "balanced" | "high";
+  quality_preset: "low" | "balanced" | "medium" | "high" | "cinematic";
   effects_enabled: number;
 }
 

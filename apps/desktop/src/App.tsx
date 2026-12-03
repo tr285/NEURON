@@ -4,6 +4,8 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { ActivityPage } from "./pages/ActivityPage";
+import { AccountPage } from "./pages/AccountPage";
+import { AdminPage } from "./pages/AdminPage";
 import { AntigravityPage } from "./pages/AntigravityPage";
 import { BrainPage } from "./pages/BrainPage";
 import { DirectorModePage } from "./pages/DirectorModePage";
@@ -35,6 +37,10 @@ const LivingWorldPage = lazyWithRetry(
 const OrganizationPage = lazyWithRetry(
   () => import("./pages/OrganizationPage").then((m) => ({ default: m.OrganizationPage })),
   "OrganizationPage"
+);
+const CompanyPage = lazyWithRetry(
+  () => import("./pages/CompanyPage").then((m) => ({ default: m.CompanyPage })),
+  "CompanyPage"
 );
 const NeuralModelLabPage = lazyWithRetry(
   () => import("./pages/NeuralModelLabPage").then((m) => ({ default: m.NeuralModelLabPage })),
@@ -120,6 +126,7 @@ function MainControlCenter() {
     coding: "Autonomous Coding Engine",
     product: "Product Intelligence & Evolution",
     organization: "Organization & Leadership",
+    company: "NEURON TITAN X — Virtual AI Company",
     director: "Human Director Mode",
     mac_twin: "Mac Digital Twin & Command Center",
     world: "Living World",
@@ -133,6 +140,8 @@ function MainControlCenter() {
     reports: "Technical Reports",
     antigravity: "Antigravity MCP Control Center",
     activity: "Live Activity & Notifications",
+    account: "Account & Profile",
+    admin: "Super Admin Console",
     settings: "Settings",
   };
 
@@ -227,6 +236,8 @@ function MainControlCenter() {
                 <ProductIntelligencePage />
               ) : active === "organization" ? (
                 <OrganizationPage />
+              ) : active === "company" ? (
+                <CompanyPage />
               ) : active === "director" ? (
                 <DirectorModePage onOpenWorld={() => setActive("world")} />
               ) : active === "mac_twin" ? (
@@ -259,6 +270,10 @@ function MainControlCenter() {
                 <AntigravityPage />
               ) : active === "activity" ? (
                 <ActivityPage />
+              ) : active === "account" ? (
+                <AccountPage />
+              ) : active === "admin" ? (
+                <AdminPage />
               ) : (
                 <SettingsPage />
               )}
