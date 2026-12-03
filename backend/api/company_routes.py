@@ -1,0 +1,444 @@
+"""FastAPI routes for NEURON Project TITAN X — 120-Employee Autonomous Virtual AI Company."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Cookie, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from backend.auth.service import AuthError
+from backend.core.exceptions import NeuronError
+
+router = APIRouter(prefix="/api/v1/company", tags=["company"])
+
+
+def _resolve_user_scope(
+    request: Request,
+    authorization: str | None = None,
+    neuron_session: str | None = None,
+) -> str:
+    tok: str | None = None
+    if authorization and authorization.lower().startswith("bearer "):
+        tok = authorization[7:].strip()
+    elif neuron_session:
+        tok = neuron_session.strip()
+    if not tok:
+        return "default"
+    try:
+        user = request.app.state.auth_service.authenticate_token(tok)
+        return str(user["id"])
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+class CompanyObjectiveRequest(BaseModel):
+    objective: str = Field(..., min_length=1, max_length=3000)
+    title: str | None = Field(default=None, max_length=120)
+    project_id: str | None = None
+    execute_now: bool = True
+
+
+class CompanyMessageRequest(BaseModel):
+    channel_id: str
+    sender_id: str
+    receiver_id: str | None = None
+    purpose: str = Field(..., min_length=1, max_length=120)
+    content: str = Field(..., min_length=1, max_length=4000)
+    task_id: str | None = None
+
+
+class CeoMeetingRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    agenda: str = Field(..., min_length=1, max_length=1000)
+
+
+class LearningRecordRequest(BaseModel):
+    scope: str
+    scope_id: str
+    source_type: str = "verified_outcome"
+    title: str = Field(..., min_length=1, max_length=200)
+    lesson_content: str = Field(..., min_length=1, max_length=4000)
+    trusted: bool = True
+    provenance: dict[str, Any] = Field(default_factory=dict)
+
+
+class LessonCorrectRequest(BaseModel):
+    lesson_content: str = Field(..., min_length=1, max_length=4000)
+
+
+class ProposalCreateRequest(BaseModel):
+    employee_id: str
+    proposed_instruction: str = Field(..., min_length=1, max_length=1500)
+    rationale: str = Field(..., min_length=1, max_length=1000)
+
+
+class ProposalReviewRequest(BaseModel):
+    approved: bool
+    reviewed_by: str = "super_admin"
+
+
+class VoiceSpeakCompanyRequest(BaseModel):
+    employee_id: str
+    text: str = Field(..., min_length=1, max_length=500)
+    priority_category: str = "ceo_user"
+    play_audio: bool = True
+
+
+@router.get("/dashboard")
+def get_company_dashboard(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    metrics = request.app.state.company_registry.get_dashboard_metrics(user_scope=scope)
+    metrics["departments"] = request.app.state.company_registry.list_departments(user_scope=scope)
+    metrics["floors"] = request.app.state.company_registry.list_floors(user_scope=scope)
+    metrics["voice"] = request.app.state.voice_service.get_settings()
+    return metrics
+
+
+@router.get("/floors")
+def list_company_floors(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.list_floors(user_scope=scope)
+
+
+@router.get("/floors/{floor_number}")
+def get_company_floor(
+    floor_number: int,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.get_floor(floor_number, user_scope=scope)
+
+
+@router.get("/departments")
+def list_company_departments(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.list_departments(user_scope=scope)
+
+
+@router.get("/employees")
+def list_company_employees(
+    request: Request,
+    department_id: str | None = None,
+    floor_number: int | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    limit: int = 120,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.list_employees(
+        user_scope=scope,
+        department_id=department_id,
+        floor_number=floor_number,
+        status=status,
+        q=q,
+        limit=limit,
+    )
+
+
+@router.get("/employees/{emp_id}")
+def get_company_employee(
+    emp_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.get_employee(emp_id, user_scope=scope)
+
+
+@router.post("/employees/{emp_id}/pause")
+def pause_company_employee(
+    emp_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.set_employee_pause(emp_id, True, user_scope=scope)
+
+
+@router.post("/employees/{emp_id}/resume")
+def resume_company_employee(
+    emp_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.set_employee_pause(emp_id, False, user_scope=scope)
+
+
+@router.get("/org-chart")
+def get_company_org_chart(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_registry.get_org_chart(user_scope=scope)
+
+
+@router.post("/objectives", status_code=201)
+def create_company_objective(
+    payload: CompanyObjectiveRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.create_and_run_objective(
+        objective=payload.objective,
+        user_scope=scope,
+        project_id=payload.project_id,
+        title=payload.title,
+        execute_now=payload.execute_now,
+    )
+
+
+@router.get("/projects")
+def list_company_projects(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.list_projects(user_scope=scope)
+
+
+@router.get("/projects/{cproj_id}")
+def get_company_project(
+    cproj_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.get_project_detail(cproj_id, user_scope=scope)
+
+
+@router.post("/tasks/{task_id}/approve")
+def approve_company_task(
+    task_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.approve_task(task_id, user_scope=scope)
+
+
+@router.post("/tasks/{task_id}/cancel")
+def cancel_company_task(
+    task_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.cancel_task(task_id, user_scope=scope)
+
+
+@router.get("/channels")
+def list_company_channels(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_comms.list_channels(user_scope=scope)
+
+
+@router.get("/messages")
+def list_company_messages(
+    request: Request,
+    channel_id: str | None = None,
+    limit: int = 80,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_comms.list_messages(user_scope=scope, channel_id=channel_id, limit=limit)
+
+
+@router.post("/messages", status_code=201)
+def post_company_message(
+    payload: CompanyMessageRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    try:
+        return request.app.state.company_comms.post_message(
+            channel_id=payload.channel_id,
+            sender_id=payload.sender_id,
+            receiver_id=payload.receiver_id,
+            purpose=payload.purpose,
+            content=payload.content,
+            task_id=payload.task_id,
+            user_scope=scope,
+        )
+    except NeuronError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.post("/meetings/all-hands", status_code=201)
+def hold_ceo_all_hands_meeting(
+    payload: CeoMeetingRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_comms.hold_ceo_all_hands(
+        title=payload.title,
+        agenda=payload.agenda,
+        user_scope=scope,
+    )
+
+
+@router.get("/learning")
+def list_learning_records(
+    request: Request,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
+    include_rejected: bool = False,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.retrieve_lessons(
+        user_scope=user_scope,
+        scope=scope_type,
+        scope_id=scope_id,
+        include_rejected=include_rejected,
+    )
+
+
+@router.post("/learning", status_code=201)
+def record_learning(
+    payload: LearningRecordRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.observe_and_record(
+        scope=payload.scope,
+        scope_id=payload.scope_id,
+        source_type=payload.source_type,
+        title=payload.title,
+        lesson_content=payload.lesson_content,
+        trusted=payload.trusted,
+        provenance=payload.provenance,
+        user_scope=user_scope,
+    )
+
+
+@router.put("/learning/{lesson_id}")
+def correct_learning_record(
+    lesson_id: str,
+    payload: LessonCorrectRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.correct_lesson(lesson_id, payload.lesson_content, user_scope=user_scope)
+
+
+@router.delete("/learning/{lesson_id}")
+def delete_learning_record(
+    lesson_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.delete_lesson(lesson_id, user_scope=user_scope)
+
+
+@router.get("/learning/proposals")
+def list_instruction_proposals(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.list_proposals(user_scope=user_scope)
+
+
+@router.post("/learning/proposals", status_code=201)
+def create_instruction_proposal(
+    payload: ProposalCreateRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.propose_instruction_change(
+        employee_id=payload.employee_id,
+        proposed_instruction=payload.proposed_instruction,
+        rationale=payload.rationale,
+        user_scope=user_scope,
+    )
+
+
+@router.post("/learning/proposals/{proposal_id}/review")
+def review_instruction_proposal(
+    proposal_id: str,
+    payload: ProposalReviewRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_learning.review_instruction_proposal(
+        proposal_id=proposal_id,
+        approved=payload.approved,
+        reviewed_by=payload.reviewed_by,
+        user_scope=user_scope,
+    )
+
+
+@router.post("/voice/speak")
+def company_voice_speak(payload: VoiceSpeakCompanyRequest, request: Request) -> dict[str, Any]:
+    return request.app.state.voice_service.speak_agent_message(
+        agent_id=payload.employee_id,
+        text=payload.text,
+        play_audio=payload.play_audio,
+        priority_category=payload.priority_category,
+    )
+
+
+@router.post("/voice/interrupt")
+def company_voice_interrupt(request: Request) -> dict[str, Any]:
+    return request.app.state.voice_service.interrupt()
+
+
+@router.get("/audit-logs")
+def list_company_audit_logs(
+    request: Request,
+    limit: int = 60,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.list_audit_logs(user_scope=user_scope, limit=limit)

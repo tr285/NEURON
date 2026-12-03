@@ -9,9 +9,18 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.api.auth_routes import router as auth_router
 from backend.api.coding_routes import router as coding_router
+from backend.api.company_routes import router as company_router
 from backend.api.product_routes import router as product_router
 from backend.api.routes import router as v1_router
+from backend.api.updater_routes import router as updater_router
+from backend.auth.service import AdminService, AuthService
+from backend.company.comms import CompanyCommsService
+from backend.company.learning import SelfLearningService
+from backend.company.orchestrator import CompanyOrchestrator
+from backend.company.registry import CompanyRegistryService
+from backend.updater.service import UpdaterService
 from backend.coding.architecture_analyzer import ArchitectureAnalyzer
 from backend.coding.build_manager import BuildManager
 from backend.coding.coding_engine import AutonomousCodingEngine
@@ -283,6 +292,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             memory_engine=memory_engine,
         )
 
+        # Public Launch: Authentication, Super Admin & Per-User Isolation
+        auth_service = AuthService(db_manager, resolved_settings.data_dir)
+        auth_service.ensure_owner_setup_token()
+        app.state.auth_service = auth_service
+        app.state.admin_service = AdminService(db_manager)
+        app.state.user_profiles = {}
+        app.state.updater_service = UpdaterService(
+            current_version=resolved_settings.app_version,
+            public_key_b64=None,
+            channel="stable",
+        )
+
+        # NEURON Project TITAN X: 120-Employee Autonomous Virtual AI Company
+        company_registry = CompanyRegistryService(db_manager=db_manager)
+        company_comms = CompanyCommsService(
+            db_manager=db_manager,
+            registry=company_registry,
+            event_bus=event_bus,
+        )
+        company_orchestrator = CompanyOrchestrator(
+            db_manager=db_manager,
+            registry=company_registry,
+            comms=company_comms,
+            cognitive_engine=app.state.cognitive_engine,
+            indexing_pipeline=indexing_pipeline,
+            memory_engine=memory_engine,
+            permission_manager=permission_manager,
+            event_bus=event_bus,
+            max_concurrent_workers=2,
+        )
+        company_learning = SelfLearningService(db_manager=db_manager)
+        app.state.company_registry = company_registry
+        app.state.company_comms = company_comms
+        app.state.company_orchestrator = company_orchestrator
+        app.state.company_learning = company_learning
+
         logger.info(
             "NEURON backend initialized",
             extra={"extra_data": {"applied_migrations": applied}},
@@ -304,15 +349,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.allowed_origins,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Accept"],
+        allow_headers=["Content-Type", "Accept", "Authorization", "X-CSRF-Token"],
     )
 
     register_exception_handlers(app)
     app.include_router(v1_router)
     app.include_router(coding_router)
     app.include_router(product_router)
+    app.include_router(auth_router)
+    app.include_router(updater_router)
+    app.include_router(company_router)
 
     return app
 

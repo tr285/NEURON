@@ -31,7 +31,7 @@ def test_sqlite_backup_and_restore_cycle(tmp_path: Path) -> None:
     bm = DatabaseBackupManager(db, backups_dir=backups_dir, default_retention=3)
     b1 = bm.create_backup(label="baseline")
     assert b1.integrity_ok is True
-    assert b1.schema_version == 13
+    assert b1.schema_version == 16
     assert Path(b1.path).exists()
 
     # Modify database after backup
@@ -45,7 +45,7 @@ def test_sqlite_backup_and_restore_cycle(tmp_path: Path) -> None:
     # Restore backup
     res = bm.restore_backup(b1.filename, migrations_dir=migrations_dir)
     assert res["integrity_ok"] is True
-    assert res["restored_schema_version"] == 13
+    assert res["restored_schema_version"] == 16
     assert res["pre_restore_backup"] is not None
 
     # Verify original record exists and post-backup record is gone
