@@ -69,7 +69,12 @@ import type { CharacterBehaviourController } from "../components/world/character
 import { resolveCharacterProfile } from "../components/world/characterCatalog120";
 import { LabEnvironment3D } from "../components/world/LabEnvironment3D";
 import { BuildingExterior3D } from "../components/world/BuildingExterior3D";
-import { VisitorCharacter3D } from "../components/world/VisitorCharacter3D";
+import {
+  DEFAULT_VISITOR_APPEARANCE,
+  VisitorCharacter3D,
+  type VisitorAppearanceConfig,
+} from "../components/world/VisitorCharacter3D";
+import { BODY_PROFILE_LIST } from "../components/world/bodyProfiles";
 import { LivingWorldSettingsModal } from "../components/world/LivingWorldSettingsModal";
 import {
   lightingPresetToPhase,
@@ -148,7 +153,15 @@ export function LivingWorldPage() {
   const [visitorFirstPerson, setVisitorFirstPerson] = useState(false);
   const [visitorPaused, setVisitorPaused] = useState(false);
   const [visitorPrompt, setVisitorPrompt] = useState<string | null>(null);
-  const [visitorDialog, setVisitorDialog] = useState<null | "elevator" | "reception">(null);
+  const [visitorDialog, setVisitorDialog] = useState<null | "elevator" | "reception" | "customize">(null);
+  const [visitorAppearance, setVisitorAppearance] = useState<VisitorAppearanceConfig>(() => {
+    try {
+      const raw = window.localStorage.getItem("neuron.visitor_appearance.v1");
+      return raw ? { ...DEFAULT_VISITOR_APPEARANCE, ...JSON.parse(raw) } : DEFAULT_VISITOR_APPEARANCE;
+    } catch {
+      return DEFAULT_VISITOR_APPEARANCE;
+    }
+  });
   const [ceoRequestNote, setCeoRequestNote] = useState<string | null>(null);
   const visitorPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.305, 22));
   const visitorYawRef = useRef<number>(Math.PI);
@@ -614,17 +627,26 @@ export function LivingWorldPage() {
             ))}
           </div>
           {worldMode === "visitor" && (
-            <button
-              type="button"
-              onClick={() => {
-                const nextFp = !visitorFirstPerson;
-                setVisitorFirstPerson(nextFp);
-                setCameraMode(nextFp ? "first_person_visitor" : "third_person_visitor");
-              }}
-              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200"
-            >
-              {visitorFirstPerson ? "1st Person" : "3rd Person"}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextFp = !visitorFirstPerson;
+                  setVisitorFirstPerson(nextFp);
+                  setCameraMode(nextFp ? "first_person_visitor" : "third_person_visitor");
+                }}
+                className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200"
+              >
+                {visitorFirstPerson ? "1st Person" : "3rd Person"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisitorDialog("customize")}
+                className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[10px] font-semibold text-cyan-200"
+              >
+                Customize Visitor
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -948,6 +970,7 @@ export function LivingWorldPage() {
                   firstPerson={visitorFirstPerson}
                   sensitivity={viewSettings.cameraSensitivity}
                   paused={visitorPaused}
+                  appearance={visitorAppearance}
                   visitorPosRef={visitorPosRef}
                   visitorYawRef={visitorYawRef}
                   onInteractPrompt={setVisitorPrompt}
@@ -1428,6 +1451,75 @@ export function LivingWorldPage() {
                 className="rounded-lg border border-cyan-500/40 px-3 py-1.5 text-cyan-200"
               >
                 Use Elevator
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Visitor Customization Modal */}
+      {visitorDialog === "customize" && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm">
+          <div className="w-[420px] rounded-2xl border border-cyan-500/40 bg-obsidian-900 p-5 space-y-3 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-cyan-200">Customize Visitor Body & Appearance</span>
+              <button type="button" onClick={() => setVisitorDialog(null)} className="text-zinc-400">
+                Close
+              </button>
+            </div>
+            <div>
+              <label className="text-[11px] text-zinc-400">Body Presentation & Build (16 Profiles)</label>
+              <select
+                value={visitorAppearance.bodyProfileId}
+                onChange={(e) => {
+                  const next = { ...visitorAppearance, bodyProfileId: e.target.value };
+                  setVisitorAppearance(next);
+                  window.localStorage.setItem("neuron.visitor_appearance.v1", JSON.stringify(next));
+                }}
+                className="mt-1 w-full rounded-lg border border-zinc-700 bg-obsidian-950 px-2.5 py-1.5 text-xs text-zinc-100"
+              >
+                {BODY_PROFILE_LIST.map((bp) => (
+                  <option key={bp.id} value={bp.id}>
+                    {bp.label} ({bp.targetHeight.toFixed(2)}m)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] text-zinc-400">Outfit Color</label>
+                <input
+                  type="color"
+                  value={visitorAppearance.topColor}
+                  onChange={(e) => {
+                    const next = { ...visitorAppearance, topColor: e.target.value };
+                    setVisitorAppearance(next);
+                    window.localStorage.setItem("neuron.visitor_appearance.v1", JSON.stringify(next));
+                  }}
+                  className="mt-1 h-8 w-full rounded border border-zinc-700 bg-obsidian-950"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-zinc-400">Skin Tone</label>
+                <input
+                  type="color"
+                  value={visitorAppearance.skinTint}
+                  onChange={(e) => {
+                    const next = { ...visitorAppearance, skinTint: e.target.value };
+                    setVisitorAppearance(next);
+                    window.localStorage.setItem("neuron.visitor_appearance.v1", JSON.stringify(next));
+                  }}
+                  className="mt-1 h-8 w-full rounded border border-zinc-700 bg-obsidian-950"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setVisitorDialog(null)}
+                className="rounded-lg bg-cyan-500 px-4 py-1.5 font-semibold text-zinc-950 hover:bg-cyan-400"
+              >
+                Done
               </button>
             </div>
           </div>

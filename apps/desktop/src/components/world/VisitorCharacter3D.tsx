@@ -5,6 +5,23 @@ import * as THREE from "three";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { WorldLocation } from "../../lib/types";
 import { retargetClipForRig } from "./animationRetarget";
+import {
+  BODY_PROFILES,
+  applyBodyProfileToSkeleton,
+  pickBaseModelForPresentation,
+} from "./bodyProfiles";
+
+export interface VisitorAppearanceConfig {
+  bodyProfileId: string;
+  topColor: string;
+  skinTint: string;
+}
+
+export const DEFAULT_VISITOR_APPEARANCE: VisitorAppearanceConfig = {
+  bodyProfileId: "andro_balanced",
+  topColor: "#0f766e",
+  skinTint: "#dfb496",
+};
 
 export interface VisitorCharacter3DProps {
   active: boolean;
@@ -14,6 +31,7 @@ export interface VisitorCharacter3DProps {
   firstPerson: boolean;
   sensitivity: number;
   paused: boolean;
+  appearance?: VisitorAppearanceConfig;
   visitorPosRef: React.MutableRefObject<THREE.Vector3>;
   visitorYawRef: React.MutableRefObject<number>;
   onInteractPrompt?: (prompt: string | null) => void;
@@ -55,27 +73,46 @@ function VisitorMesh({
   moving,
   running,
   visible,
+  appearance,
 }: {
   moving: React.MutableRefObject<boolean>;
   running: React.MutableRefObject<boolean>;
   visible: boolean;
+  appearance: VisitorAppearanceConfig;
 }) {
-  const gltf = useGLTF("/models/agents/readyplayer.me.glb");
+  const body = BODY_PROFILES[appearance.bodyProfileId] ?? BODY_PROFILES.andro_balanced;
+  const modelPath = pickBaseModelForPresentation(body.presentation, 0);
+  const gltf = useGLTF(modelPath);
   const animGltf = useGLTF("/models/agents/Xbot.glb");
-  const cloned = useMemo(() => {
+  const { cloned, normalizedScale, yOffset } = useMemo(() => {
     const c = SkeletonUtils.clone(gltf.scene);
     c.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         mesh.castShadow = true;
-        const name = (mesh.name || "").toLowerCase();
-        if (name.includes("shirt") || name.includes("top") || name.includes("jacket")) {
-          mesh.material = new THREE.MeshStandardMaterial({ color: "#0f766e", roughness: 0.65 });
+        const mName = ((mesh.material as THREE.MeshStandardMaterial)?.name || "").toLowerCase();
+        const meshName = (mesh.name || "").toLowerCase();
+        if (meshName.includes("shirt") || meshName.includes("top") || meshName.includes("jacket") || mName.includes("outfit_top")) {
+          mesh.material = new THREE.MeshStandardMaterial({ color: appearance.topColor, roughness: 0.65 });
+        } else if (mName.includes("ch03_body")) {
+          const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+          mat.color = new THREE.Color("#ffffff").lerp(new THREE.Color(appearance.topColor), 0.45);
+          mesh.material = mat;
+        } else if (mName.includes("skin")) {
+          const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+          mat.color = new THREE.Color(appearance.skinTint);
+          mesh.material = mat;
         }
       }
     });
-    return c;
-  }, [gltf.scene]);
+    applyBodyProfileToSkeleton(c, body);
+    c.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(c);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const scale = body.targetHeight / (size.y > 0.01 ? size.y : 1.75);
+    return { cloned: c, normalizedScale: scale, yOffset: -box.min.y * scale };
+  }, [gltf.scene, body, appearance.topColor, appearance.skinTint]);
 
   const mixer = useMemo(() => new THREE.AnimationMixer(cloned), [cloned]);
   const actions = useMemo(() => {
@@ -110,7 +147,7 @@ function VisitorMesh({
   });
 
   if (!visible) return null;
-  return <primitive object={cloned} scale={1.0} />;
+  return <primitive object={cloned} scale={normalizedScale} position={[0, yOffset, 0]} />;
 }
 
 export function VisitorCharacter3D({
@@ -121,6 +158,7 @@ export function VisitorCharacter3D({
   firstPerson,
   sensitivity,
   paused,
+  appearance = DEFAULT_VISITOR_APPEARANCE,
   visitorPosRef,
   visitorYawRef,
   onInteractPrompt,
@@ -294,7 +332,7 @@ export function VisitorCharacter3D({
   return (
     <group ref={groupRef} position={[visitorPosRef.current.x, visitorPosRef.current.y, visitorPosRef.current.z]}>
       <Suspense fallback={null}>
-        <VisitorMesh moving={movingRef} running={runningRef} visible={!firstPerson} />
+        <VisitorMesh moving={movingRef} running={runningRef} visible={!firstPerson} appearance={appearance} />
       </Suspense>
       {!firstPerson && (
         <Html position={[0, 2.05, 0]} center distanceFactor={14}>

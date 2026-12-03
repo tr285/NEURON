@@ -29,6 +29,7 @@ import {
   type HairStyleVariant,
 } from "./characterProfiles";
 import { resolveCharacterProfile } from "./characterCatalog120";
+import { BODY_PROFILES, applyBodyProfileToSkeleton } from "./bodyProfiles";
 import { getFabricPbrTextures } from "./pbrTextures";
 import { findWorldPath, type Point2D, type WorldNavGrid } from "./worldNavigation";
 
@@ -255,11 +256,22 @@ function attachDistinctiveAccessories(
       rCoat.position.set(0.072, 0.04, 0.118);
       spine2.add(lCoat, rCoat);
     } else if (profile.clothingSilhouette === "ops_vest") {
-      const vestGeom = new THREE.BoxGeometry(0.24, 0.22, 0.22);
-      ownedGeoms.push(vestGeom);
-      const vest = new THREE.Mesh(vestGeom, silMat);
-      vest.position.set(0, 0.05, 0.01);
-      spine2.add(vest);
+      if (profile.bodyPresentation === "masculine") {
+        const vestGeom = new THREE.BoxGeometry(0.22, 0.2, 0.19);
+        ownedGeoms.push(vestGeom);
+        const vest = new THREE.Mesh(vestGeom, silMat);
+        vest.position.set(0, 0.05, 0.01);
+        spine2.add(vest);
+      } else {
+        // Fitted tactical collar + shoulder straps that preserve waist/hip silhouette
+        const strapGeom = new THREE.BoxGeometry(0.035, 0.17, 0.016);
+        ownedGeoms.push(strapGeom);
+        const lStrap = new THREE.Mesh(strapGeom, tieMat);
+        lStrap.position.set(-0.06, 0.07, 0.105);
+        const rStrap = new THREE.Mesh(strapGeom, tieMat);
+        rStrap.position.set(0.06, 0.07, 0.105);
+        spine2.add(lStrap, rStrap);
+      }
     } else if (profile.clothingSilhouette === "cardigan") {
       const scarfGeom = new THREE.TorusGeometry(0.095, 0.022, 8, 18);
       ownedGeoms.push(scarfGeom);
@@ -476,6 +488,10 @@ function cloneAndStyleCharacter(
         clonedMat.color = clonedMat.color.clone().lerp(new THREE.Color(profile.topColor), 0.45);
         clonedMat.metalness = 0.48;
         clonedMat.roughness = 0.42;
+      } else if (mName.includes("ch03_body")) {
+        clonedMat.color = new THREE.Color("#ffffff").lerp(new THREE.Color(profile.topColor), 0.48);
+        clonedMat.roughness = 0.68;
+        clonedMat.metalness = 0.06;
       }
       return clonedMat;
     });
@@ -483,6 +499,9 @@ function cloneAndStyleCharacter(
     mesh.material = Array.isArray(mesh.material) ? updated : updated[0];
   });
 
+  if (profile.bodyProfileId && BODY_PROFILES[profile.bodyProfileId]) {
+    applyBodyProfileToSkeleton(cloned, BODY_PROFILES[profile.bodyProfileId]);
+  }
   attachDistinctiveAccessories(cloned, agentName, profile, ownedGeoms, ownedMats);
 
   cloned.updateMatrixWorld(true);

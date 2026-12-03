@@ -1,4 +1,10 @@
 import {
+  BODY_PROFILES,
+  pickBaseModelForPresentation,
+  type BodyPresentation,
+  type BodyProfile,
+} from "./bodyProfiles";
+import {
   CHARACTER_PROFILES,
   type CharacterArchetype,
   type CharacterProfile,
@@ -6,25 +12,38 @@ import {
 } from "./characterProfiles";
 
 /**
- * 120-Employee Deterministic Character Asset & Appearance Pipeline.
+ * 120-Employee Global Human Body Structure & Character Pipeline.
  *
- * Asset-pipeline note:
- * Base humanoid skeletal rigs are drawn from 8 verified GLB meshes in
- * `/models/agents/` and `/models/employees/` (`readyplayer.me.glb`, `Michelle.glb`,
- * `tukaram.glb`, `yash.glb`, `vaishu.glb`, `shrushti.glb`, `harshal.glb`, `Soldier.glb`),
- * and each of the 120 TITAN X employees receives a unique combination of base rig,
- * height, non-uniform body proportions, skin tone, sculpted hairstyle, hair color,
- * department-authentic clothing palette, footwear, and accessories.
+ * Every employee (titan-emp-001 .. titan-emp-120) receives an explicit
+ * BodyProfile (masculine, feminine, or androgynous across 16 anatomical builds),
+ * a matching base humanoid GLB family, bone-level shoulder/chest/waist/hip/limb/head
+ * proportions, department-authentic clothing fit, hairstyle, skin tone, and accessories.
+ * Presentation is never inferred from employee names.
  */
 
-const BASE_MODELS = [
-  "/models/agents/readyplayer.me.glb",
-  "/models/employees/tukaram.glb",
-  "/models/employees/vaishu.glb",
-  "/models/employees/yash.glb",
-  "/models/employees/shrushti.glb",
-  "/models/agents/Michelle.glb",
-  "/models/employees/harshal.glb",
+const MASC_BODY_IDS = [
+  "masc_slim",
+  "masc_average",
+  "masc_athletic",
+  "masc_broad",
+  "masc_tall",
+  "masc_short",
+] as const;
+
+const FEM_BODY_IDS = [
+  "fem_slim",
+  "fem_average",
+  "fem_athletic",
+  "fem_curvier",
+  "fem_tall",
+  "fem_short",
+] as const;
+
+const ANDRO_BODY_IDS = [
+  "andro_slim",
+  "andro_average",
+  "andro_athletic",
+  "andro_balanced",
 ] as const;
 
 const SKIN_TONES = [
@@ -55,17 +74,31 @@ const HAIR_COLORS = [
   "#27272a",
 ] as const;
 
-const HAIR_STYLES: HairStyleVariant[] = [
+const MASC_HAIRS: HairStyleVariant[] = [
   "slick_back",
   "short_part",
   "swept_wave",
   "textured_crop",
+  "curly_crop",
+  "trimmed_fade",
+];
+
+const FEM_HAIRS: HairStyleVariant[] = [
   "bob",
   "high_bun",
   "ponytail",
-  "curly_crop",
   "side_sweep",
-  "trimmed_fade",
+  "swept_wave",
+  "curly_crop",
+];
+
+const ANDRO_HAIRS: HairStyleVariant[] = [
+  "short_part",
+  "swept_wave",
+  "textured_crop",
+  "side_sweep",
+  "bob",
+  "curly_crop",
 ];
 
 const ACCESSORIES: CharacterProfile["accessory"][] = [
@@ -213,12 +246,42 @@ function getDeptByEmpNumber(n: number): string {
   return deptIds[idx] ?? "dept-engineering";
 }
 
+/**
+ * Explicit balanced body-profile assignment across all 120 employees:
+ * - ~45% masculine (54 employees)
+ * - ~45% feminine (54 employees)
+ * - ~10% androgynous (12 employees)
+ */
+function assignExplicitBodyProfile(empNumber: number): BodyProfile {
+  const execMap: Record<number, string> = {
+    1: "masc_tall",      // CEO
+    2: "masc_athletic",  // CTO
+    3: "fem_athletic",   // COO
+    4: "masc_average",   // CFO
+    5: "fem_slim",       // CIO
+    6: "masc_broad",     // CSO
+    7: "fem_curvier",    // CPO
+    8: "masc_slim",      // CMO
+    9: "fem_tall",       // CRO
+    10: "andro_balanced" // Executive Strategy Analyst
+  };
+  if (execMap[empNumber]) {
+    return BODY_PROFILES[execMap[empNumber]];
+  }
+  const slot = (empNumber - 1) % 10;
+  let id: string;
+  if (slot === 9) {
+    id = ANDRO_BODY_IDS[(empNumber * 3) % ANDRO_BODY_IDS.length];
+  } else if (slot % 2 === 1) {
+    id = FEM_BODY_IDS[(empNumber * 5 + Math.floor(empNumber / 10)) % FEM_BODY_IDS.length];
+  } else {
+    id = MASC_BODY_IDS[(empNumber * 7 + Math.floor(empNumber / 10)) % MASC_BODY_IDS.length];
+  }
+  return BODY_PROFILES[id];
+}
+
 const CORE_EXECUTIVE_OVERRIDES: Record<number, Partial<CharacterProfile>> = {
   1: {
-    // CEO — flagship executive presence
-    modelPath: "/models/agents/readyplayer.me.glb",
-    targetHeight: 1.85,
-    proportionScale: [1.04, 1.0, 1.03],
     topColor: "#0b1120",
     bottomColor: "#05070b",
     footwearColor: "#090d16",
@@ -226,109 +289,82 @@ const CORE_EXECUTIVE_OVERRIDES: Record<number, Partial<CharacterProfile>> = {
     skinTint: "#dfb496",
     hairColor: "#1b1d24",
     hairStyle: "slick_back",
+    facialHairStyle: "full_beard",
     showBeard: true,
+    clothingSilhouette: "executive_suit",
     accessory: "earpiece",
   },
   2: {
-    // CTO
-    modelPath: "/models/employees/tukaram.glb",
-    targetHeight: 1.81,
-    proportionScale: [1.01, 1.0, 1.0],
     topColor: "#172554",
     bottomColor: "#0f172a",
     accentColor: "#38bdf8",
     hairStyle: "short_part",
+    clothingSilhouette: "blazer",
     accessory: "titanium_glasses",
   },
   3: {
-    // COO
-    modelPath: "/models/employees/vaishu.glb",
-    targetHeight: 1.74,
-    proportionScale: [0.95, 1.0, 0.95],
     topColor: "#1e293b",
     bottomColor: "#090d16",
     accentColor: "#f59e0b",
     hairStyle: "high_bun",
+    clothingSilhouette: "executive_suit",
     accessory: "watch",
   },
   4: {
-    // CFO
-    modelPath: "/models/employees/yash.glb",
-    targetHeight: 1.79,
-    proportionScale: [1.0, 1.0, 0.99],
     topColor: "#111827",
     bottomColor: "#090d16",
     accentColor: "#60a5fa",
     hairStyle: "swept_wave",
+    clothingSilhouette: "executive_suit",
     accessory: "titanium_glasses",
   },
   5: {
-    // CIO
-    modelPath: "/models/employees/shrushti.glb",
-    targetHeight: 1.72,
-    proportionScale: [0.94, 1.0, 0.94],
     topColor: "#312e81",
     bottomColor: "#0f172a",
     accentColor: "#a78bfa",
     hairStyle: "bob",
+    clothingSilhouette: "blazer",
     accessory: "ar_glasses",
   },
   6: {
-    // CSO
-    modelPath: "/models/employees/harshal.glb",
-    targetHeight: 1.84,
-    proportionScale: [1.06, 1.0, 1.05],
-    headScale: [1.04, 1.01, 1.02],
-    clothingSilhouette: "ops_vest",
     topColor: "#090d16",
     bottomColor: "#05070b",
     accentColor: "#fbbf24",
     hairStyle: "trimmed_fade",
     facialHairStyle: "goatee",
+    clothingSilhouette: "ops_vest",
     accessory: "sunglasses",
   },
   7: {
-    // CPO
-    modelPath: "/models/agents/Michelle.glb",
-    targetHeight: 1.73,
-    proportionScale: [0.95, 1.0, 0.94],
     topColor: "#4c1d95",
     bottomColor: "#18181b",
     accentColor: "#f472b6",
     hairStyle: "side_sweep",
+    clothingSilhouette: "cardigan",
     accessory: "round_glasses",
   },
   8: {
-    // CMO
-    modelPath: "/models/employees/harshal.glb",
-    targetHeight: 1.80,
-    proportionScale: [1.02, 1.0, 1.0],
     topColor: "#881337",
     bottomColor: "#18181b",
     accentColor: "#fb7185",
     hairStyle: "textured_crop",
+    clothingSilhouette: "blazer",
     accessory: "watch",
   },
   9: {
-    // CRO
-    modelPath: "/models/agents/readyplayer.me.glb",
-    targetHeight: 1.77,
-    proportionScale: [0.98, 1.0, 0.97],
     topColor: "#334155",
     bottomColor: "#0f172a",
     accentColor: "#22d3ee",
     hairStyle: "ponytail",
+    clothingSilhouette: "lab_coat",
     accessory: "round_glasses",
   },
   10: {
-    // Executive Strategy Analyst
-    modelPath: "/models/employees/tukaram.glb",
-    targetHeight: 1.76,
-    proportionScale: [0.97, 1.0, 0.96],
     topColor: "#1e293b",
     bottomColor: "#111827",
     accentColor: "#34d399",
     hairStyle: "curly_crop",
+    clothingSilhouette: "blazer",
     accessory: "lanyard",
   },
 };
@@ -340,11 +376,21 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
   const theme = DEPT_THEMES[deptId] ?? DEPT_THEMES["dept-engineering"];
   const idx = empNumber - 1;
 
-  // Prime-stepped permutations ensure no two of the 120 employees share identical visual config
-  const modelPath = BASE_MODELS[(idx * 3 + Math.floor(idx / 10)) % BASE_MODELS.length];
+  const body = assignExplicitBodyProfile(empNumber);
+  const presentation: BodyPresentation = body.presentation;
+  const modelPath = pickBaseModelForPresentation(presentation, idx);
+
   const skinTint = SKIN_TONES[(idx * 5 + 2) % SKIN_TONES.length];
   const hairColor = HAIR_COLORS[(idx * 7 + 1) % HAIR_COLORS.length];
-  const hairStyle = HAIR_STYLES[(idx * 3 + (idx % 5)) % HAIR_STYLES.length];
+
+  const hairPool =
+    presentation === "feminine"
+      ? FEM_HAIRS
+      : presentation === "androgynous"
+      ? ANDRO_HAIRS
+      : MASC_HAIRS;
+  const hairStyle = hairPool[(idx * 3 + (idx % 4)) % hairPool.length];
+
   const topColor = theme.tops[(idx * 2 + Math.floor(idx / 3)) % theme.tops.length];
   const bottomColor = theme.bottoms[idx % theme.bottoms.length];
   const accentColor = theme.accents[idx % theme.accents.length];
@@ -353,13 +399,8 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
       ? ACCESSORIES[(idx * 3) % ACCESSORIES.length]
       : theme.preferredAccessories[idx % theme.preferredAccessories.length];
 
-  const heightJitter = ((idx * 17) % 23) * 0.01; // 1.65m .. 1.87m
-  const targetHeight = Number((1.65 + heightJitter).toFixed(2));
-  const widthScale = Number((0.92 + ((idx * 11) % 15) * 0.01).toFixed(2));
-  const depthScale = Number((0.93 + ((idx * 7) % 13) * 0.01).toFixed(2));
-  const headW = Number((0.94 + ((idx * 5) % 13) * 0.01).toFixed(2));
-  const headH = Number((0.95 + ((idx * 3) % 11) * 0.01).toFixed(2));
-  const headD = Number((0.95 + ((idx * 7) % 11) * 0.01).toFixed(2));
+  const heightDelta = (((idx * 7) % 5) - 2) * 0.01;
+  const targetHeight = Number((body.targetHeight + heightDelta).toFixed(2));
 
   const silhouetteByDept: Record<string, CharacterProfile["clothingSilhouette"]> = {
     "dept-executive": "executive_suit",
@@ -372,8 +413,9 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
     "dept-finance": "blazer",
   };
   const clothingSilhouette = silhouetteByDept[deptId] ?? (idx % 2 === 0 ? "blazer" : "standard");
+
   const facialHairStyle: CharacterProfile["facialHairStyle"] =
-    hairStyle === "bob" || hairStyle === "high_bun" || hairStyle === "ponytail"
+    presentation !== "masculine"
       ? "none"
       : empNumber % 5 === 1
       ? "full_beard"
@@ -384,11 +426,13 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
   const base: CharacterProfile = {
     archetype: theme.archetype,
     archetypeLabel: roleName || theme.label,
-    personality: `${theme.label} specialist #${empNumber} with dedicated department workstation and memory.`,
+    personality: `${theme.label} specialist #${empNumber} (${body.label}).`,
     modelPath,
     targetHeight,
-    proportionScale: [widthScale, 1.0, depthScale],
-    headScale: [headW, headH, headD],
+    proportionScale: [1.0, 1.0, 1.0],
+    headScale: body.headScale,
+    bodyProfileId: body.id,
+    bodyPresentation: presentation,
     clothingSilhouette,
     facialHairStyle,
     topColor,

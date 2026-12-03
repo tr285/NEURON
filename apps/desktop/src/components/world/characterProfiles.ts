@@ -34,6 +34,8 @@ export interface CharacterProfile {
   proportionScale: [number, number, number];
   /** Subtle skull/jaw/cheekbone variation applied to Head bone. */
   headScale?: [number, number, number];
+  bodyProfileId?: string;
+  bodyPresentation?: "masculine" | "feminine" | "androgynous";
   clothingSilhouette?: "executive_suit" | "blazer" | "lab_coat" | "ops_vest" | "cardigan" | "standard";
   facialHairStyle?: "none" | "goatee" | "full_beard";
   topColor: string;
