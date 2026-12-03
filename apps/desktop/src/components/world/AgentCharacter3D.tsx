@@ -184,12 +184,89 @@ function attachDistinctiveAccessories(
   const leftForeArm = findRigBone(cloned, "LeftForeArm");
   const rightForeArm = findRigBone(cloned, "RightForeArm");
 
+  if (head && profile.headScale) {
+    head.scale.set(...profile.headScale);
+  }
+
   if (head && profile.hairStyle !== "none") {
-    // HARSHAL custom hair sits cleanly unless model already renders sculpted hair; for RPM agents
-    // whose default headwear was hidden, attach distinct archetype hairstyle.
     const hair = buildSculptedHair(profile.hairStyle, profile.hairColor, ownedGeoms, ownedMats);
     if (hair) {
       head.add(hair);
+    }
+  }
+
+  if (head && profile.facialHairStyle && profile.facialHairStyle !== "none") {
+    const beardMat = new THREE.MeshStandardMaterial({ color: profile.hairColor, roughness: 0.8 });
+    ownedMats.push(beardMat);
+    if (profile.facialHairStyle === "full_beard") {
+      const jawGeom = new THREE.SphereGeometry(0.072, 14, 12);
+      ownedGeoms.push(jawGeom);
+      const jaw = new THREE.Mesh(jawGeom, beardMat);
+      jaw.scale.set(0.95, 0.72, 0.85);
+      jaw.position.set(0, -0.048, 0.032);
+      head.add(jaw);
+    } else if (profile.facialHairStyle === "goatee") {
+      const chinGeom = new THREE.SphereGeometry(0.032, 12, 10);
+      ownedGeoms.push(chinGeom);
+      const chin = new THREE.Mesh(chinGeom, beardMat);
+      chin.scale.set(0.85, 1.0, 0.75);
+      chin.position.set(0, -0.062, 0.068);
+      head.add(chin);
+    }
+  }
+
+  if (spine2 && profile.clothingSilhouette && profile.clothingSilhouette !== "standard") {
+    const silMat = new THREE.MeshStandardMaterial({
+      color: profile.clothingSilhouette === "lab_coat" ? "#f1f5f9" : profile.topColor,
+      roughness: 0.65,
+      metalness: 0.08,
+    });
+    const tieMat = new THREE.MeshStandardMaterial({
+      color: profile.accentColor,
+      roughness: 0.35,
+      metalness: 0.25,
+    });
+    ownedMats.push(silMat, tieMat);
+
+    if (profile.clothingSilhouette === "executive_suit" || profile.clothingSilhouette === "blazer") {
+      const lapelGeom = new THREE.BoxGeometry(0.042, 0.19, 0.018);
+      ownedGeoms.push(lapelGeom);
+      const lLapel = new THREE.Mesh(lapelGeom, silMat);
+      lLapel.position.set(-0.055, 0.08, 0.115);
+      lLapel.rotation.set(0.08, 0, -0.18);
+      const rLapel = new THREE.Mesh(lapelGeom, silMat);
+      rLapel.position.set(0.055, 0.08, 0.115);
+      rLapel.rotation.set(0.08, 0, 0.18);
+      spine2.add(lLapel, rLapel);
+
+      if (profile.clothingSilhouette === "executive_suit") {
+        const tieGeom = new THREE.BoxGeometry(0.026, 0.18, 0.012);
+        ownedGeoms.push(tieGeom);
+        const tie = new THREE.Mesh(tieGeom, tieMat);
+        tie.position.set(0, 0.065, 0.118);
+        spine2.add(tie);
+      }
+    } else if (profile.clothingSilhouette === "lab_coat") {
+      const coatGeom = new THREE.BoxGeometry(0.055, 0.24, 0.022);
+      ownedGeoms.push(coatGeom);
+      const lCoat = new THREE.Mesh(coatGeom, silMat);
+      lCoat.position.set(-0.072, 0.04, 0.118);
+      const rCoat = new THREE.Mesh(coatGeom, silMat);
+      rCoat.position.set(0.072, 0.04, 0.118);
+      spine2.add(lCoat, rCoat);
+    } else if (profile.clothingSilhouette === "ops_vest") {
+      const vestGeom = new THREE.BoxGeometry(0.24, 0.22, 0.22);
+      ownedGeoms.push(vestGeom);
+      const vest = new THREE.Mesh(vestGeom, silMat);
+      vest.position.set(0, 0.05, 0.01);
+      spine2.add(vest);
+    } else if (profile.clothingSilhouette === "cardigan") {
+      const scarfGeom = new THREE.TorusGeometry(0.095, 0.022, 8, 18);
+      ownedGeoms.push(scarfGeom);
+      const scarf = new THREE.Mesh(scarfGeom, tieMat);
+      scarf.position.set(0, 0.17, 0.02);
+      scarf.rotation.set(Math.PI * 0.45, 0, 0);
+      spine2.add(scarf);
     }
   }
 
@@ -345,6 +422,9 @@ function cloneAndStyleCharacter(
       mesh.visible = false;
     }
     if (!profile.showHeadwear && lowerName.includes("headwear")) {
+      mesh.visible = false;
+    }
+    if (lowerName.includes("hair") && profile.hairStyle !== "none") {
       mesh.visible = false;
     }
 

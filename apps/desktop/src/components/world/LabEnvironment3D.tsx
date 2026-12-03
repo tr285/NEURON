@@ -373,10 +373,53 @@ export function LabEnvironment3D({
         </mesh>
       </group>
 
+      {/* Floor-Specific Accent Strip & Glass Partitions (Makes every floor 0-10 distinct) */}
+      <mesh position={[0, 0.14, -32.6]}>
+        <boxGeometry args={[62, 0.24, 0.2]} />
+        <meshBasicMaterial
+          color={
+            floorNumber === 10
+              ? "#fbbf24"
+              : floorNumber === 9
+              ? "#34d399"
+              : floorNumber === 8
+              ? "#38bdf8"
+              : floorNumber === 7
+              ? "#a78bfa"
+              : floorNumber === 6
+              ? "#f59e0b"
+              : floorNumber === 5
+              ? "#f472b6"
+              : floorNumber === 4
+              ? "#2dd4bf"
+              : floorNumber === 3
+              ? "#fb7185"
+              : floorNumber === 2
+              ? "#60a5fa"
+              : floorNumber === 1
+              ? "#22d3ee"
+              : "#94a3b8"
+          }
+        />
+      </mesh>
+      {floorNumber >= 1 && floorNumber <= 9 && (
+        <group>
+          {/* Department Glass Meeting Partition (West & East Wings) */}
+          <mesh position={[-16, 1.5, 10]}>
+            <boxGeometry args={[0.12, 3.0, 12]} />
+            <meshPhysicalMaterial color="#bae6fd" transparent opacity={0.16} roughness={0.1} metalness={0.3} />
+          </mesh>
+          <mesh position={[16, 1.5, 10]}>
+            <boxGeometry args={[0.12, 3.0, 12]} />
+            <meshPhysicalMaterial color="#bae6fd" transparent opacity={0.16} roughness={0.1} metalness={0.3} />
+          </mesh>
+        </group>
+      )}
+
       {/* Floor 10 Executive Headquarters: Panoramic Boardroom & CEO Suite */}
       {floorNumber === 10 && (
         <group>
-          {/* Executive Boardroom Table (East Wing) */}
+          {/* Executive Boardroom Table (East Wing) + Chairs */}
           <group position={[18, 0, -14]}>
             <mesh position={[0, 0.78, 0]} castShadow={castEnvShadow} receiveShadow>
               <boxGeometry args={[7.4, 0.14, 3.2]} />
@@ -390,6 +433,18 @@ export function LabEnvironment3D({
               <boxGeometry args={[0.45, 0.76, 1.4]} />
               <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
             </mesh>
+            {[-2.4, -0.8, 0.8, 2.4].map((cx, ci) => (
+              <group key={ci}>
+                <mesh position={[cx, 0.48, -2.05]} castShadow={castEnvShadow}>
+                  <boxGeometry args={[0.62, 0.92, 0.58]} />
+                  <meshStandardMaterial color="#111827" roughness={0.55} />
+                </mesh>
+                <mesh position={[cx, 0.48, 2.05]} castShadow={castEnvShadow}>
+                  <boxGeometry args={[0.62, 0.92, 0.58]} />
+                  <meshStandardMaterial color="#111827" roughness={0.55} />
+                </mesh>
+              </group>
+            ))}
           </group>
           {/* CEO Private Glass Office Enclosure (North-East) */}
           <mesh position={[22, 1.6, 14]}>
@@ -410,6 +465,13 @@ export function LabEnvironment3D({
             <boxGeometry args={[8.5, 0.08, 1.7]} />
             <meshStandardMaterial color="#e2e8f0" metalness={0.2} roughness={0.25} />
           </mesh>
+          {/* Security Turnstiles */}
+          {[-3.2, -1.6, 1.6, 3.2].map((tx, ti) => (
+            <mesh key={ti} position={[tx, 0.52, 4.2]} castShadow={castEnvShadow}>
+              <boxGeometry args={[0.24, 1.04, 1.4]} />
+              <meshStandardMaterial color="#64748b" metalness={0.8} roughness={0.25} />
+            </mesh>
+          ))}
           {/* South Glass Exit to Building Exterior Plaza */}
           <mesh
             position={[0, 1.8, 15.2]}

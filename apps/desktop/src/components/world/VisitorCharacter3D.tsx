@@ -21,13 +21,17 @@ export interface VisitorCharacter3DProps {
   onPauseToggle?: () => void;
 }
 
-function collidesInterior(x: number, z: number, locations: WorldLocation[]): boolean {
+function collidesInterior(x: number, z: number, locations: WorldLocation[], floorNumber: number): boolean {
   // Perimeter walls
   if (x < -31.5 || x > 31.5 || z < -30.5 || z > 32.5) return true;
   // Central Neural Core pedestal
   if (Math.hypot(x, z) < 3.4) return true;
   // Elevator Shaft (-28, -28)
   if (x > -30.6 && x < -25.4 && z > -30.4 && z < -25.6) return true;
+  // Floor 10 Boardroom Table (18, -14)
+  if (floorNumber === 10 && x > 14.0 && x < 22.0 && z > -16.0 && z < -12.0) return true;
+  // Ground Floor Reception Desk (0, 18)
+  if (floorNumber === 0 && x > -4.5 && x < 4.5 && z > 16.9 && z < 19.1) return true;
   // Workstation desks
   for (const loc of locations) {
     if (loc.district_type === "core" || loc.district_type === "collaboration") continue;
@@ -251,12 +255,16 @@ export function VisitorCharacter3D({
     // Axis-separated AABB collision
     const nextX = pos.x + velRef.current.x * dt;
     const blockedX =
-      sceneMode === "exterior" ? collidesExterior(nextX, pos.z) : collidesInterior(nextX, pos.z, locations);
+      sceneMode === "exterior"
+        ? collidesExterior(nextX, pos.z)
+        : collidesInterior(nextX, pos.z, locations, floorNumber);
     if (!blockedX) pos.x = nextX;
 
     const nextZ = pos.z + velRef.current.z * dt;
     const blockedZ =
-      sceneMode === "exterior" ? collidesExterior(pos.x, nextZ) : collidesInterior(pos.x, nextZ, locations);
+      sceneMode === "exterior"
+        ? collidesExterior(pos.x, nextZ)
+        : collidesInterior(pos.x, nextZ, locations, floorNumber);
     if (!blockedZ) pos.z = nextZ;
 
     groupRef.current.position.copy(pos);

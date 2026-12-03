@@ -25,7 +25,6 @@ const BASE_MODELS = [
   "/models/employees/shrushti.glb",
   "/models/agents/Michelle.glb",
   "/models/employees/harshal.glb",
-  "/models/agents/Soldier.glb",
 ] as const;
 
 const SKIN_TONES = [
@@ -276,13 +275,16 @@ const CORE_EXECUTIVE_OVERRIDES: Record<number, Partial<CharacterProfile>> = {
   },
   6: {
     // CSO
-    modelPath: "/models/agents/Soldier.glb",
+    modelPath: "/models/employees/harshal.glb",
     targetHeight: 1.84,
     proportionScale: [1.06, 1.0, 1.05],
+    headScale: [1.04, 1.01, 1.02],
+    clothingSilhouette: "ops_vest",
     topColor: "#090d16",
     bottomColor: "#05070b",
     accentColor: "#fbbf24",
     hairStyle: "trimmed_fade",
+    facialHairStyle: "goatee",
     accessory: "sunglasses",
   },
   7: {
@@ -355,6 +357,29 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
   const targetHeight = Number((1.65 + heightJitter).toFixed(2));
   const widthScale = Number((0.92 + ((idx * 11) % 15) * 0.01).toFixed(2));
   const depthScale = Number((0.93 + ((idx * 7) % 13) * 0.01).toFixed(2));
+  const headW = Number((0.94 + ((idx * 5) % 13) * 0.01).toFixed(2));
+  const headH = Number((0.95 + ((idx * 3) % 11) * 0.01).toFixed(2));
+  const headD = Number((0.95 + ((idx * 7) % 11) * 0.01).toFixed(2));
+
+  const silhouetteByDept: Record<string, CharacterProfile["clothingSilhouette"]> = {
+    "dept-executive": "executive_suit",
+    "dept-ai-research": "lab_coat",
+    "dept-security": "ops_vest",
+    "dept-operations": "ops_vest",
+    "dept-product-design": "cardigan",
+    "dept-marketing": "blazer",
+    "dept-sales": "executive_suit",
+    "dept-finance": "blazer",
+  };
+  const clothingSilhouette = silhouetteByDept[deptId] ?? (idx % 2 === 0 ? "blazer" : "standard");
+  const facialHairStyle: CharacterProfile["facialHairStyle"] =
+    hairStyle === "bob" || hairStyle === "high_bun" || hairStyle === "ponytail"
+      ? "none"
+      : empNumber % 5 === 1
+      ? "full_beard"
+      : empNumber % 5 === 3
+      ? "goatee"
+      : "none";
 
   const base: CharacterProfile = {
     archetype: theme.archetype,
@@ -363,6 +388,9 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
     modelPath,
     targetHeight,
     proportionScale: [widthScale, 1.0, depthScale],
+    headScale: [headW, headH, headD],
+    clothingSilhouette,
+    facialHairStyle,
     topColor,
     bottomColor,
     footwearColor: idx % 2 === 0 ? "#090d16" : "#1f2937",
@@ -370,9 +398,9 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
     skinTint,
     hairColor,
     hairStyle,
-    showBeard: empNumber % 3 === 1 && hairStyle !== "bob" && hairStyle !== "high_bun" && hairStyle !== "ponytail",
+    showBeard: facialHairStyle !== "none",
     showHeadwear: false,
-    preserveNativeTextures: modelPath.includes("Soldier.glb") || modelPath.includes("Michelle.glb"),
+    preserveNativeTextures: false,
     accessory,
     availableActions: [
       "move_to",

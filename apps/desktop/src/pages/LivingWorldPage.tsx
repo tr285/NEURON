@@ -446,14 +446,6 @@ export function LivingWorldPage() {
     await load();
   };
 
-  const dpr: [number, number] =
-    quality === "low"
-      ? [1, 1]
-      : quality === "medium"
-      ? [1, 1.25]
-      : quality === "high"
-      ? [1, 1.5]
-      : [1, 2];
   const locationMap = new Map(world?.locations.map((l) => [l.id, l]) ?? []);
 
   // Day/Night studio lighting curves (restrained cinematic grading, zero excessive neon)
@@ -763,28 +755,36 @@ export function LivingWorldPage() {
           ) : (
             <ErrorBoundary title="3D Living World Scene Recovery">
               <Canvas
-                shadows={quality !== "low"}
-                dpr={dpr}
+                shadows={viewSettings.shadowQuality !== "off"}
+                dpr={
+                  viewSettings.quality === "low"
+                    ? [1, 1]
+                    : viewSettings.quality === "medium"
+                    ? [1, 1.25]
+                    : viewSettings.quality === "high"
+                    ? [1, 1.5]
+                    : [1, 2]
+                }
                 frameloop={isVisible ? "always" : "demand"}
                 gl={{
-                  antialias: true,
+                  antialias: viewSettings.antiAliasing,
                   powerPreference: "high-performance",
                   toneMapping: THREE.ACESFilmicToneMapping,
                   toneMappingExposure: isDay ? 1.08 : 1.02,
                 }}
-                camera={{ position: [0, 17, 26], fov: 44 }}
+                camera={{ position: [0, 17, 26], fov: viewSettings.fov }}
               >
                 <color attach="background" args={[bgHex]} />
-                <fog attach="fog" args={[fogHex, isDay ? 42 : 36, isDay ? 98 : 88]} />
+                <fog attach="fog" args={[fogHex, viewSettings.drawDistance * 0.35, viewSettings.drawDistance]} />
                 <hemisphereLight args={[skyColor, groundBounceColor, isDay ? 0.95 : 0.6]} />
-                <ambientLight intensity={isDay ? 0.42 : 0.25} />
+                <ambientLight intensity={(isDay ? 0.42 : 0.25) * viewSettings.indoorBrightness} />
                 <directionalLight
                   position={[18, 28, 16]}
-                  intensity={keyIntensity}
+                  intensity={keyIntensity * viewSettings.shadowIntensity}
                   color={keyColor}
-                  castShadow={quality !== "low"}
-                  shadow-mapSize-width={quality === "high" || quality === "cinematic" ? 2048 : 1024}
-                  shadow-mapSize-height={quality === "high" || quality === "cinematic" ? 2048 : 1024}
+                  castShadow={viewSettings.shadowQuality !== "off"}
+                  shadow-mapSize-width={viewSettings.shadowQuality === "high" ? 2048 : viewSettings.shadowQuality === "medium" ? 1024 : 512}
+                  shadow-mapSize-height={viewSettings.shadowQuality === "high" ? 2048 : viewSettings.shadowQuality === "medium" ? 1024 : 512}
                   shadow-camera-left={-32}
                   shadow-camera-right={32}
                   shadow-camera-top={32}
@@ -966,7 +966,7 @@ export function LivingWorldPage() {
                   }}
                 />
 
-                <WorldPerfProbe onSample={showPerfHud ? setPerfSnap : undefined} />
+                <WorldPerfProbe onSample={viewSettings.showFps || showPerfHud ? setPerfSnap : undefined} />
                 <WorldCameraRig
                   mode={cameraMode}
                   selectedAgent={selectedAgent}

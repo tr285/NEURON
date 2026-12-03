@@ -32,6 +32,10 @@ export interface CharacterProfile {
   targetHeight: number;
   /** Non-uniform [widthX, heightY, depthZ] variation for unique human silhouettes. */
   proportionScale: [number, number, number];
+  /** Subtle skull/jaw/cheekbone variation applied to Head bone. */
+  headScale?: [number, number, number];
+  clothingSilhouette?: "executive_suit" | "blazer" | "lab_coat" | "ops_vest" | "cardigan" | "standard";
+  facialHairStyle?: "none" | "goatee" | "full_beard";
   topColor: string;
   bottomColor: string;
   footwearColor: string;

@@ -172,6 +172,13 @@ export function BuildingExterior3D({
                   <meshStandardMaterial color="#0f172a" metalness={0.82} roughness={0.24} />
                 </mesh>
               ))}
+              {/* Vertical Glass Curtain-Wall Mullions */}
+              {[-11, -5.5, 0, 5.5, 11].map((mx, mi) => (
+                <mesh key={mi} position={[mx, 0, TOWER_DEPTH / 2 + 0.06]}>
+                  <boxGeometry args={[0.16, FLOOR_HEIGHT - 0.34, 0.12]} />
+                  <meshStandardMaterial color="#334155" metalness={0.85} roughness={0.2} />
+                </mesh>
+              ))}
             </group>
           );
         })}
