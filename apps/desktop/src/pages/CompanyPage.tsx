@@ -27,6 +27,7 @@ import {
   fetchCompanyLearning,
   fetchCompanyMessages,
   fetchCompanyProjectDetail,
+  fetchCompanyProjects,
   fetchCompanyProposals,
   holdCeoAllHands,
   interruptCompanyVoice,
@@ -39,7 +40,6 @@ import {
   type CompanyLearningRecord,
   type CompanyProject,
   type CompanyProposal,
-  type CompanyTask,
 } from "../lib/api";
 
 type TabId = "overview" | "directory" | "projects" | "comms" | "learning" | "audit";
@@ -49,7 +49,7 @@ export function CompanyPage() {
   const [dash, setDash] = useState<CompanyDashboard | null>(null);
   const [employees, setEmployees] = useState<CompanyEmployee[]>([]);
   const [selectedEmp, setSelectedEmp] = useState<CompanyEmployee | null>(null);
-  const [selectedEmpTasks, setSelectedEmpTasks] = useState<CompanyTask[]>([]);
+  const [projects, setProjects] = useState<CompanyProject[]>([]);
   const [selectedProject, setSelectedProject] = useState<CompanyProject | null>(null);
   const [messages, setMessages] = useState<Array<Record<string, unknown>>>([]);
   const [learning, setLearning] = useState<CompanyLearningRecord[]>([]);
@@ -61,7 +61,9 @@ export function CompanyPage() {
   const [search, setSearch] = useState<string>("");
   const [objectiveInput, setObjectiveInput] = useState<string>("");
   const [meetingTitle, setMeetingTitle] = useState<string>("Executive All-Hands Sync");
-  const [meetingAgenda, setMeetingAgenda] = useState<string>("Review active company deliverables and department readiness.");
+  const [meetingAgenda, setMeetingAgenda] = useState<string>(
+    "Review active company deliverables and department readiness."
+  );
   const [lessonTitle, setLessonTitle] = useState<string>("");
   const [lessonContent, setLessonContent] = useState<string>("");
 
@@ -71,7 +73,7 @@ export function CompanyPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [d, emps, msgs, learn, props, logs] = await Promise.all([
+      const [d, emps, projs, msgs, learn, props, logs] = await Promise.all([
         fetchCompanyDashboard(),
         fetchCompanyEmployees({
           department_id: deptFilter || undefined,
@@ -79,19 +81,21 @@ export function CompanyPage() {
           search: search.trim() || undefined,
           limit: 120,
         }),
+        fetchCompanyProjects(20),
         fetchCompanyMessages(undefined, 50),
         fetchCompanyLearning(),
         fetchCompanyProposals(),
         fetchCompanyAuditLogs(50),
       ]);
       setDash(d);
-      setEmployees(emps.employees);
-      setMessages(msgs.messages);
-      setLearning(learn.records);
-      setProposals(props.proposals);
-      setAuditLogs(logs.logs);
-      if (d.recent_projects.length > 0 && !selectedProject) {
-        const detail = await fetchCompanyProjectDetail(d.recent_projects[0].id).catch(() => null);
+      setEmployees(emps);
+      setProjects(projs);
+      setMessages(msgs);
+      setLearning(learn);
+      setProposals(props);
+      setAuditLogs(logs);
+      if (projs.length > 0 && !selectedProject) {
+        const detail = await fetchCompanyProjectDetail(projs[0].id).catch(() => null);
         if (detail) setSelectedProject(detail);
       }
       setError(null);
@@ -107,8 +111,7 @@ export function CompanyPage() {
   const inspectEmployee = async (empId: string) => {
     try {
       const detail = await fetchCompanyEmployeeDetail(empId);
-      setSelectedEmp(detail.employee);
-      setSelectedEmpTasks(detail.recent_tasks);
+      setSelectedEmp(detail);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load employee details");
     }
@@ -164,7 +167,10 @@ export function CompanyPage() {
   const handleAllHands = async () => {
     setBusy(true);
     try {
-      const res = await holdCeoAllHands(meetingTitle.trim() || "Executive All-Hands", meetingAgenda.trim() || "Status sync");
+      const res = await holdCeoAllHands(
+        meetingTitle.trim() || "Executive All-Hands",
+        meetingAgenda.trim() || "Status sync"
+      );
       setBanner(`CEO All-Hands completed (${res.messages_count} department reports posted).`);
       await loadAll();
     } catch (err) {
@@ -197,7 +203,10 @@ export function CompanyPage() {
     }
   };
 
-  const s = dash?.summary;
+  const empStats = dash?.employees;
+  const taskStats = dash?.tasks;
+  const pendingProposalsCount = proposals.filter((p) => p.status === "pending").length;
+  const waitingTasks = (selectedProject?.tasks ?? []).filter((t) => t.status === "waiting_approval");
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-6 text-zinc-100">
@@ -212,7 +221,8 @@ export function CompanyPage() {
               NEURON PROJECT TITAN X — Virtual AI Company HQ
             </h1>
             <p className="text-xs text-zinc-400">
-              {s?.total_employees ?? 120} Specialized AI Employees • {s?.departments_count ?? 12} Departments • {s?.floors_count ?? 11} Floors (Ground + Floors 1–10)
+              {empStats?.total ?? 120} Specialized AI Employees • {dash?.departments.length ?? 12} Departments •{" "}
+              {dash?.floors.length ?? 11} Floors (Ground + Floors 1–10)
             </p>
           </div>
         </div>
@@ -253,13 +263,13 @@ export function CompanyPage() {
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         {[
-          { label: "Total Staff", value: s?.total_employees ?? 0, color: "text-zinc-100" },
-          { label: "Online", value: s?.online ?? 0, color: "text-emerald-400" },
-          { label: "Active", value: s?.active ?? 0, color: "text-cyan-400" },
-          { label: "Idle", value: s?.idle ?? 0, color: "text-zinc-300" },
-          { label: "Blocked", value: s?.blocked ?? 0, color: "text-amber-400" },
-          { label: "Approvals", value: s?.pending_approvals ?? 0, color: "text-rose-400" },
-          { label: "Proposals", value: s?.pending_proposals ?? 0, color: "text-indigo-400" },
+          { label: "Total Staff", value: empStats?.total ?? 0, color: "text-zinc-100" },
+          { label: "Online", value: empStats?.online ?? 0, color: "text-emerald-400" },
+          { label: "Active", value: empStats?.active ?? 0, color: "text-cyan-400" },
+          { label: "Idle", value: empStats?.idle ?? 0, color: "text-zinc-300" },
+          { label: "Blocked", value: empStats?.blocked ?? 0, color: "text-amber-400" },
+          { label: "Approvals", value: taskStats?.pending_approvals ?? 0, color: "text-rose-400" },
+          { label: "Proposals", value: pendingProposalsCount, color: "text-indigo-400" },
         ].map((kpi) => (
           <div key={kpi.label} className="rounded-lg border border-zinc-800 bg-obsidian-900/80 p-3">
             <div className="text-[11px] text-zinc-400">{kpi.label}</div>
@@ -296,7 +306,7 @@ export function CompanyPage() {
           [
             { id: "overview", label: "Floors & Departments", icon: Building2 },
             { id: "directory", label: `Employee Directory (${employees.length})`, icon: Layers },
-            { id: "projects", label: `Projects & Approvals (${s?.pending_approvals ?? 0})`, icon: ShieldAlert },
+            { id: "projects", label: `Projects & Approvals (${taskStats?.pending_approvals ?? 0})`, icon: ShieldAlert },
             { id: "comms", label: "Comms & All-Hands", icon: MessageSquare },
             { id: "learning", label: `Self-Learning (${learning.length})`, icon: Sparkles },
             { id: "audit", label: "Audit Log", icon: CheckCircle2 },
@@ -344,7 +354,7 @@ export function CompanyPage() {
                     <span>{d.name}</span>
                     <span className="font-mono text-[10px] text-cyan-300">F{d.floor_number}</span>
                   </div>
-                  <div className="mt-1 text-[10px] text-zinc-400 line-clamp-1">{d.mission}</div>
+                  <div className="mt-1 text-[10px] text-zinc-400 line-clamp-1">{d.description}</div>
                   <div className="mt-1 font-mono text-[10px] text-zinc-500">
                     Staff: {d.employee_count ?? 10} • Active: {d.active_count ?? 0}
                   </div>
@@ -360,7 +370,7 @@ export function CompanyPage() {
             <div className="space-y-1.5">
               {(dash?.floors ?? []).map((f) => (
                 <button
-                  key={f.id}
+                  key={f.floor_number}
                   type="button"
                   onClick={() => {
                     setFloorFilter(String(f.floor_number));
@@ -369,11 +379,11 @@ export function CompanyPage() {
                   }}
                   className="flex w-full items-center justify-between rounded-lg border border-zinc-800 bg-obsidian-950/80 px-3 py-2 text-left text-xs hover:border-amber-500/40"
                 >
-                  <div>
+                  <div className="pr-3">
                     <span className="font-semibold text-zinc-100">{f.name}</span>
-                    <div className="text-[10px] text-zinc-400">{f.purpose}</div>
+                    <div className="text-[10px] text-zinc-400 line-clamp-1">{f.description}</div>
                   </div>
-                  <span className="font-mono text-[11px] text-amber-300">
+                  <span className="font-mono text-[11px] text-amber-300 shrink-0">
                     {f.employee_count ?? 0} staff
                   </span>
                 </button>
@@ -414,7 +424,7 @@ export function CompanyPage() {
               >
                 <option value="">All 11 Floors</option>
                 {(dash?.floors ?? []).map((f) => (
-                  <option key={f.id} value={String(f.floor_number)}>{f.name}</option>
+                  <option key={f.floor_number} value={String(f.floor_number)}>{f.name}</option>
                 ))}
               </select>
             </div>
@@ -433,7 +443,7 @@ export function CompanyPage() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-zinc-100">
-                      #{emp.employee_number} {emp.name}
+                      {emp.employee_code} • {emp.name}
                     </span>
                     <span
                       className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
@@ -449,7 +459,7 @@ export function CompanyPage() {
                   </div>
                   <div className="mt-0.5 text-[11px] text-cyan-300">{emp.role}</div>
                   <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
-                    F{emp.floor_number} • {emp.department_id} • Done: {emp.tasks_completed}
+                    F{emp.floor_number} • {emp.department_name} • Done: {emp.tasks_completed}
                   </div>
                 </button>
               ))}
@@ -464,7 +474,7 @@ export function CompanyPage() {
                     <div className="text-sm font-bold text-zinc-100">{selectedEmp.name}</div>
                     <div className="text-cyan-300">{selectedEmp.role}</div>
                     <div className="font-mono text-[10px] text-zinc-500">
-                      {selectedEmp.id} • Floor {selectedEmp.floor_number} • {selectedEmp.workstation_id}
+                      {selectedEmp.employee_code} • Floor {selectedEmp.floor_number} • {selectedEmp.workstation_id}
                     </div>
                   </div>
                   <div className="flex gap-1">
@@ -501,30 +511,38 @@ export function CompanyPage() {
                   </div>
                 </div>
                 <div className="rounded bg-obsidian-950 p-2 text-[11px] text-zinc-300">
-                  <div className="font-semibold text-zinc-400 mb-1">Instructions</div>
-                  {selectedEmp.instructions}
+                  <div className="font-semibold text-zinc-400 mb-1">Personality & Prompt</div>
+                  <div className="mb-1 text-zinc-400">{selectedEmp.personality}</div>
+                  {selectedEmp.system_prompt}
                 </div>
                 <div className="rounded bg-obsidian-950 p-2 font-mono text-[10px] text-zinc-400 space-y-1">
                   <div>Memory: {selectedEmp.memory_namespace}</div>
                   <div>Manager: {selectedEmp.manager_id ?? "Board / Super Admin"}</div>
-                  <div>Skills: {selectedEmp.skills_json}</div>
-                  <div>Voice: {selectedEmp.voice_profile_json}</div>
-                </div>
-                <div>
-                  <div className="font-semibold text-zinc-400 mb-1">Recent Tasks ({selectedEmpTasks.length})</div>
-                  <div className="space-y-1 max-h-40 overflow-y-auto">
-                    {selectedEmpTasks.map((t) => (
-                      <div key={t.id} className="rounded border border-zinc-800 bg-obsidian-950 p-2 text-[10px]">
-                        <div className="font-semibold text-zinc-200">{t.title}</div>
-                        <div className="text-zinc-400">{t.status} • {t.result_summary || t.description}</div>
-                      </div>
-                    ))}
+                  <div>Skills: {selectedEmp.skills.join(", ")}</div>
+                  <div>Tools: {selectedEmp.tools_allowlist.join(", ")}</div>
+                  <div>
+                    Voice: {selectedEmp.voice_profile?.voice_name} ({selectedEmp.voice_profile?.speaking_rate_wpm} WPM)
                   </div>
                 </div>
+                {selectedEmp.direct_reports && selectedEmp.direct_reports.length > 0 && (
+                  <div>
+                    <div className="font-semibold text-zinc-400 mb-1">
+                      Direct Reports ({selectedEmp.direct_reports.length})
+                    </div>
+                    <div className="space-y-1 max-h-36 overflow-y-auto">
+                      {selectedEmp.direct_reports.map((rep) => (
+                        <div key={rep.id} className="rounded border border-zinc-800 bg-obsidian-950 p-1.5 text-[10px]">
+                          <span className="font-semibold text-zinc-200">{rep.name}</span> —{" "}
+                          <span className="text-cyan-300">{rep.role}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-zinc-500 py-8 text-center">
-                Select any of the 120 AI employees to inspect their role, skills, memory namespace, voice profile, and task history.
+                Select any of the 120 AI employees to inspect their role, skills, memory namespace, voice profile, and direct reports.
               </div>
             )}
           </div>
@@ -535,12 +553,12 @@ export function CompanyPage() {
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-xl border border-zinc-800 bg-obsidian-900/70 p-4 space-y-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              Pending Approval Gates ({dash?.pending_approvals.length ?? 0})
+              Pending Approval Gates ({waitingTasks.length})
             </h2>
-            {(dash?.pending_approvals ?? []).length === 0 ? (
-              <div className="text-xs text-zinc-500">No tasks currently awaiting Super Admin approval.</div>
+            {waitingTasks.length === 0 ? (
+              <div className="text-xs text-zinc-500">No tasks currently awaiting Super Admin approval in selected project.</div>
             ) : (
-              (dash?.pending_approvals ?? []).map((t) => (
+              waitingTasks.map((t) => (
                 <div key={t.id} className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs space-y-2">
                   <div className="font-semibold text-amber-200">{t.title}</div>
                   <div className="text-[11px] text-zinc-300">{t.description}</div>
@@ -565,10 +583,10 @@ export function CompanyPage() {
             )}
 
             <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 pt-2">
-              Recent Company Projects ({dash?.recent_projects.length ?? 0})
+              Company Projects ({projects.length})
             </h2>
             <div className="space-y-1.5">
-              {(dash?.recent_projects ?? []).map((p) => (
+              {projects.map((p) => (
                 <button
                   key={p.id}
                   type="button"

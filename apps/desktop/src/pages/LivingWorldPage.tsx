@@ -41,7 +41,6 @@ import {
   pauseCompanyEmployee,
   resumeCompanyEmployee,
   speakCompanyVoice,
-  type CompanyDepartment,
   type CompanyEmployee,
   type CompanyFloor,
 } from "../lib/api";
@@ -130,7 +129,6 @@ export function LivingWorldPage() {
   const [hqMode, setHqMode] = useState(true);
   const [activeFloor, setActiveFloor] = useState<number>(10);
   const [floorInfo, setFloorInfo] = useState<CompanyFloor | null>(null);
-  const [floorDepts, setFloorDepts] = useState<CompanyDepartment[]>([]);
   const [floorEmployees, setFloorEmployees] = useState<CompanyEmployee[]>([]);
   const [elevatorBanner, setElevatorBanner] = useState<string | null>(null);
 
@@ -224,9 +222,8 @@ export function LivingWorldPage() {
     fetchCompanyFloorDetail(activeFloor)
       .then((res) => {
         if (cancelled) return;
-        setFloorInfo(res.floor);
-        setFloorDepts(res.departments);
-        setFloorEmployees(res.employees);
+        setFloorInfo(res);
+        setFloorEmployees(res.employees ?? []);
       })
       .catch(() => {
         // fallback silently if company API isn't ready yet
@@ -339,7 +336,7 @@ export function LivingWorldPage() {
         if (ag.is_paused) await resumeCompanyEmployee(ag.id);
         else await pauseCompanyEmployee(ag.id);
         const res = await fetchCompanyFloorDetail(activeFloor);
-        setFloorEmployees(res.employees);
+        setFloorEmployees(res.employees ?? []);
         return;
       }
       if (ag.is_paused) await resumeWorldAgent(ag.id);
@@ -823,9 +820,9 @@ export function LivingWorldPage() {
                     : `Digital Agents (${displayedAgents.length})`}
                 </span>
               </div>
-              {hqMode && floorDepts.length > 0 && (
-                <div className="mt-1 text-[10px] text-amber-300/90">
-                  {floorDepts.map((d) => d.name).join(" • ")}
+              {hqMode && floorInfo?.description && (
+                <div className="mt-1 text-[10px] text-amber-300/90 line-clamp-2">
+                  {floorInfo.description}
                 </div>
               )}
               {elevatorBanner && (
@@ -897,7 +894,7 @@ export function LivingWorldPage() {
                 {selectedTitanEmployee && (
                   <div className="flex items-center justify-between rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px]">
                     <span className="text-amber-200 truncate">
-                      Dept: {selectedTitanEmployee.department_id} • #{selectedTitanEmployee.employee_number}
+                      {selectedTitanEmployee.department_name} • {selectedTitanEmployee.employee_code}
                     </span>
                     <button
                       type="button"

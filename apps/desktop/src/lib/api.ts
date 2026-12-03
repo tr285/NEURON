@@ -959,48 +959,56 @@ export function approveExperiment(experimentId: string) {
 // =========================================================================
 
 export interface CompanyFloor {
-  id: string;
   floor_number: number;
   name: string;
-  purpose: string;
-  department_ids_json: string;
-  capacity: number;
+  department_id: string | null;
+  description: string;
+  accent_color: string;
+  layout?: { rooms: string[] };
   employee_count?: number;
-  active_count?: number;
+  employees?: CompanyEmployee[];
 }
 
 export interface CompanyDepartment {
   id: string;
-  department_number: number;
   name: string;
   floor_number: number;
-  manager_employee_id: string;
-  mission: string;
+  head_employee_id: string;
+  description: string;
+  accent_color: string;
   employee_count?: number;
   active_count?: number;
+  failed_count?: number;
+  completed_tasks?: number;
 }
 
 export interface CompanyEmployee {
   id: string;
-  employee_number: number;
+  user_scope: string;
+  employee_code: string;
   name: string;
   role: string;
   department_id: string;
-  floor_number: number;
+  department_name: string;
   manager_id: string | null;
-  personality_json: string;
-  skills_json: string;
-  instructions: string;
-  allowed_tools_json: string;
-  memory_namespace: string;
+  floor_number: number;
   workstation_id: string;
-  appearance_id: string;
-  voice_profile_json: string;
+  personality: string;
+  system_prompt: string;
+  memory_namespace: string;
+  character_asset: string;
   status: string;
-  is_paused: number;
   current_task_id: string | null;
+  performance_score: number;
   tasks_completed: number;
   tasks_failed: number;
+  is_paused: number;
+  updated_at: string;
+  skills: string[];
+  tools_allowlist: string[];
+  appearance: Record<string, unknown>;
+  voice_profile: { voice_name: string; speaking_rate_wpm: number; style?: string };
+  direct_reports?: CompanyEmployee[];
 }
 
 export interface CompanyTask {
@@ -1035,23 +1043,28 @@ export interface CompanyProject {
 }
 
 export interface CompanyDashboard {
-  summary: {
-    total_employees: number;
+  user_scope: string;
+  employees: {
+    total: number;
     online: number;
     idle: number;
     active: number;
     blocked: number;
     failed: number;
-    paused: number;
-    departments_count: number;
-    floors_count: number;
-    pending_approvals: number;
-    pending_proposals: number;
   };
+  projects_total: number;
+  tasks: {
+    total: number;
+    active_queue: number;
+    pending_approvals: number;
+    completed: number;
+    failed: number;
+  };
+  messages_total: number;
+  learning_records_total: number;
   floors: CompanyFloor[];
   departments: CompanyDepartment[];
-  recent_projects: CompanyProject[];
-  pending_approvals: CompanyTask[];
+  voice?: Record<string, unknown>;
 }
 
 export interface CompanyLearningRecord {
@@ -1083,13 +1096,11 @@ export function fetchCompanyDashboard() {
 }
 
 export function fetchCompanyFloors() {
-  return request<{ floors: CompanyFloor[] }>("/company/floors");
+  return request<CompanyFloor[]>("/company/floors");
 }
 
 export function fetchCompanyFloorDetail(floorNumber: number) {
-  return request<{ floor: CompanyFloor; departments: CompanyDepartment[]; employees: CompanyEmployee[] }>(
-    `/company/floors/${floorNumber}`
-  );
+  return request<CompanyFloor>(`/company/floors/${floorNumber}`);
 }
 
 export function fetchCompanyEmployees(params?: {
@@ -1106,11 +1117,11 @@ export function fetchCompanyEmployees(params?: {
   if (params?.search) sp.set("search", params.search);
   if (params?.limit) sp.set("limit", String(params.limit));
   const qs = sp.toString() ? `?${sp.toString()}` : "";
-  return request<{ employees: CompanyEmployee[]; count: number }>(`/company/employees${qs}`);
+  return request<CompanyEmployee[]>(`/company/employees${qs}`);
 }
 
 export function fetchCompanyEmployeeDetail(empId: string) {
-  return request<{ employee: CompanyEmployee; recent_tasks: CompanyTask[] }>(`/company/employees/${empId}`);
+  return request<CompanyEmployee>(`/company/employees/${empId}`);
 }
 
 export function pauseCompanyEmployee(empId: string) {
@@ -1129,7 +1140,7 @@ export function dispatchCompanyObjective(objective: string, title?: string, exec
 }
 
 export function fetchCompanyProjects(limit = 20) {
-  return request<{ projects: CompanyProject[] }>(`/company/projects?limit=${limit}`);
+  return request<CompanyProject[]>(`/company/projects?limit=${limit}`);
 }
 
 export function fetchCompanyProjectDetail(cprojId: string) {
@@ -1149,7 +1160,7 @@ export function cancelCompanyTask(taskId: string) {
 
 export function fetchCompanyMessages(channelId?: string, limit = 60) {
   const qs = channelId ? `?channel_id=${encodeURIComponent(channelId)}&limit=${limit}` : `?limit=${limit}`;
-  return request<{ messages: Array<Record<string, unknown>> }>(`/company/messages${qs}`);
+  return request<Array<Record<string, unknown>>>(`/company/messages${qs}`);
 }
 
 export function holdCeoAllHands(title: string, agenda: string) {
@@ -1161,7 +1172,7 @@ export function holdCeoAllHands(title: string, agenda: string) {
 
 export function fetchCompanyLearning(scope?: string) {
   const qs = scope ? `?scope=${encodeURIComponent(scope)}` : "";
-  return request<{ records: CompanyLearningRecord[] }>(`/company/learning${qs}`);
+  return request<CompanyLearningRecord[]>(`/company/learning${qs}`);
 }
 
 export function createCompanyLearning(payload: {
@@ -1184,7 +1195,7 @@ export function deleteCompanyLearning(lessonId: string) {
 
 export function fetchCompanyProposals(status?: string) {
   const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-  return request<{ proposals: CompanyProposal[] }>(`/company/learning/proposals${qs}`);
+  return request<CompanyProposal[]>(`/company/learning/proposals${qs}`);
 }
 
 export function reviewCompanyProposal(proposalId: string, approved: boolean) {
@@ -1209,5 +1220,5 @@ export function interruptCompanyVoice() {
 }
 
 export function fetchCompanyAuditLogs(limit = 60) {
-  return request<{ logs: Array<Record<string, unknown>> }>(`/company/audit-logs?limit=${limit}`);
+  return request<Array<Record<string, unknown>>>(`/company/audit-logs?limit=${limit}`);
 }
