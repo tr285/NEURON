@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import asyncio
-from typing import AsyncIterator
+from typing import AsyncGenerator
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -90,7 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     logger = get_logger("neuron.app")
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.info(
             "Starting NEURON backend",
             extra={
@@ -314,6 +314,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             registry=company_registry,
             event_bus=event_bus,
         )
+        company_learning = SelfLearningService(db_manager=db_manager)
         company_orchestrator = CompanyOrchestrator(
             db_manager=db_manager,
             registry=company_registry,
@@ -324,8 +325,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             permission_manager=permission_manager,
             event_bus=event_bus,
             max_concurrent_workers=2,
+            model_router=model_router,
+            learning_service=company_learning,
         )
-        company_learning = SelfLearningService(db_manager=db_manager)
         app.state.company_registry = company_registry
         app.state.company_comms = company_comms
         app.state.company_orchestrator = company_orchestrator

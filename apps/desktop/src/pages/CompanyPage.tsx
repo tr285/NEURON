@@ -60,6 +60,9 @@ export function CompanyPage() {
   const [floorFilter, setFloorFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [objectiveInput, setObjectiveInput] = useState<string>("");
+  const [commandMode, setCommandMode] = useState<"specialist" | "company">("specialist");
+  const [commandProvider, setCommandProvider] = useState<string>("auto");
+  const [autoLearn, setAutoLearn] = useState<boolean>(true);
   const [meetingTitle, setMeetingTitle] = useState<string>("Executive All-Hands Sync");
   const [meetingAgenda, setMeetingAgenda] = useState<string>(
     "Review active company deliverables and department readiness."
@@ -122,10 +125,18 @@ export function CompanyPage() {
     if (!objectiveInput.trim()) return;
     setBusy(true);
     try {
-      const proj = await dispatchCompanyObjective(objectiveInput.trim());
+      const proj = await dispatchCompanyObjective(objectiveInput.trim(), undefined, true, {
+        preferred_provider: commandProvider === "auto" ? undefined : commandProvider,
+        mode: commandMode,
+        auto_learn: autoLearn,
+      });
       setSelectedProject(proj);
       setObjectiveInput("");
-      setBanner(`CEO decomposed objective into ${proj.tasks?.length ?? 0} department tasks (${proj.status}).`);
+      setBanner(
+        commandMode === "specialist"
+          ? `Autonomous specialist completed command (${proj.summary || proj.status}).`
+          : `CEO decomposed command into ${proj.tasks?.length ?? 0} department tasks (${proj.summary || proj.status}).`
+      );
       setTab("projects");
       await loadAll();
     } catch (err) {
@@ -278,26 +289,66 @@ export function CompanyPage() {
         ))}
       </div>
 
-      {/* CEO Objective Dispatcher */}
+      {/* Autonomous Command Center (Hugging Face + Multi-Provider + Auto Self-Learning) */}
       <form
         onSubmit={handleDispatchObjective}
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/25 bg-obsidian-900/80 p-3"
+        className="space-y-2 rounded-xl border border-amber-500/25 bg-obsidian-900/80 p-3"
       >
-        <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
-        <input
-          type="text"
-          value={objectiveInput}
-          onChange={(e) => setObjectiveInput(e.target.value)}
-          placeholder="Assign a company-wide objective to the CEO (e.g. 'Audit security posture and prepare Q4 release report')..."
-          className="flex-1 min-w-[240px] rounded-lg border border-zinc-800 bg-obsidian-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={busy || !objectiveInput.trim()}
-          className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-        >
-          {busy ? "Dispatching..." : "Dispatch to CEO"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
+          <input
+            type="text"
+            value={objectiveInput}
+            onChange={(e) => setObjectiveInput(e.target.value)}
+            placeholder="Give any command (e.g. 'Audit our API security and propose fixes' or 'Design a caching layer with tests')..."
+            className="flex-1 min-w-[240px] rounded-lg border border-zinc-800 bg-obsidian-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy || !objectiveInput.trim()}
+            className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+          >
+            {busy ? "Working..." : "Run Autonomous Command"}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+          <label className="inline-flex items-center gap-1.5">
+            <span>Mode:</span>
+            <select
+              value={commandMode}
+              onChange={(e) => setCommandMode(e.target.value as "specialist" | "company")}
+              className="rounded border border-zinc-700 bg-obsidian-950 px-2 py-0.5 text-[11px] text-cyan-300"
+            >
+              <option value="specialist">Specialist Agent (Fast)</option>
+              <option value="company">Full Company Team (9 Depts)</option>
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1.5">
+            <span>AI Model:</span>
+            <select
+              value={commandProvider}
+              onChange={(e) => setCommandProvider(e.target.value)}
+              className="rounded border border-zinc-700 bg-obsidian-950 px-2 py-0.5 text-[11px] text-cyan-300"
+            >
+              <option value="auto">Auto (Hugging Face first)</option>
+              <option value="huggingface">Hugging Face</option>
+              <option value="nvidia">NVIDIA NIM</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="gemini">Gemini</option>
+              <option value="groq">Groq</option>
+              <option value="cloudflare">Cloudflare</option>
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1.5 cursor-pointer text-emerald-300/90">
+            <input
+              type="checkbox"
+              checked={autoLearn}
+              onChange={(e) => setAutoLearn(e.target.checked)}
+              className="rounded border-zinc-700 bg-obsidian-950 accent-emerald-500"
+            />
+            <span>Auto Self-Learn after task</span>
+          </label>
+        </div>
       </form>
 
       {/* Tabs */}
@@ -619,9 +670,13 @@ export function CompanyPage() {
                         <span className="font-mono text-[10px] text-cyan-300">{t.status}</span>
                       </div>
                       <div className="text-[10px] text-zinc-500">
-                        Assignee: {t.assigned_employee_id} • {t.department_id}
+                        Assignee: {t.assignee_name ? `${t.assignee_name} (${t.assignee_role})` : t.assigned_employee_id} • {t.department_id}
                       </div>
-                      {t.result_summary && <div className="mt-1 text-emerald-300/90">{t.result_summary}</div>}
+                      {(t.deliverable_text || t.result_summary) && (
+                        <div className="mt-2 whitespace-pre-wrap rounded border border-emerald-500/20 bg-obsidian-900/80 p-2 text-[11px] text-emerald-200/95 max-h-64 overflow-y-auto">
+                          {t.deliverable_text || t.result_summary}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

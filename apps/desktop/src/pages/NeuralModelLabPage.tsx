@@ -64,7 +64,7 @@ export function NeuralModelLabPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Cloud Inference & Direct App API Key Storage state
-  const [selectedProviderName, setSelectedProviderName] = useState<string>("openrouter");
+  const [selectedProviderName, setSelectedProviderName] = useState<string>("huggingface");
   const [providers, setProviders] = useState<OnlineProviderInfo[]>([]);
   const [allModels, setAllModels] = useState<OnlineModelCapability[]>([]);
   const [modelSettings, setModelSettings] = useState<ModelLabSettings | null>(null);
@@ -408,7 +408,7 @@ export function NeuralModelLabPage() {
                 >
                   {(providers.length > 0
                     ? providers.map((p) => p.name)
-                    : ["openrouter", "nvidia", "gemini", "groq", "cloudflare"]
+                    : ["huggingface", "openrouter", "nvidia", "gemini", "groq", "cloudflare"]
                   ).map((name) => (
                     <option key={name} value={name}>
                       {name.toUpperCase()}

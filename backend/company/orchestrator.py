@@ -8,7 +8,10 @@ import uuid
 from typing import Any
 
 from backend.cognitive.engine import CognitiveIntelligenceEngine
+from backend.cognitive.router import ModelRouter
+from backend.company.autonomous_worker import AutonomousEmployeeWorker
 from backend.company.comms import CompanyCommsService
+from backend.company.learning import SelfLearningService
 from backend.company.registry import CompanyRegistryService
 from backend.core.events import EventBus
 from backend.core.exceptions import NeuronError, ResourceNotFoundError
@@ -46,6 +49,8 @@ class CompanyOrchestrator:
         permission_manager: AutonomousPermissionManager,
         event_bus: EventBus | None = None,
         max_concurrent_workers: int = 2,
+        model_router: ModelRouter | None = None,
+        learning_service: SelfLearningService | None = None,
     ) -> None:
         self.db_manager = db_manager
         self.registry = registry
@@ -56,6 +61,16 @@ class CompanyOrchestrator:
         self.permission_manager = permission_manager
         self.event_bus = event_bus
         self._worker_sem = threading.Semaphore(max_concurrent_workers)
+        self.model_router = model_router
+        self.learning_service = learning_service
+        self.autonomous_worker = AutonomousEmployeeWorker(
+            model_router=model_router,
+            cognitive_engine=cognitive_engine,
+            indexing_pipeline=indexing_pipeline,
+            memory_engine=memory_engine,
+            learning_service=learning_service,
+            comms=comms,
+        )
 
     @staticmethod
     def _is_sensitive(objective: str) -> bool:
@@ -69,6 +84,27 @@ class CompanyOrchestrator:
                 (str(uuid.uuid4()), user_scope, actor_id, action, target_id, json.dumps(details)),
             )
 
+    @staticmethod
+    def _select_specialist_step(objective: str) -> tuple[str, str, int]:
+        low = objective.lower()
+        if any(k in low for k in ("security", "audit", "auth", "csrf", "xss", "vuln", "permission", "secret")):
+            return ("dept-security", "Autonomous Security Audit & Hardening", 1)
+        if any(k in low for k in ("hugging", "model", "llm", "prompt", "ai ", "ml ", "train", "fine-tune", "inference")):
+            return ("dept-ai-research", "Autonomous AI Model Architecture & Execution", 1)
+        if any(k in low for k in ("ui", "ux", "design", "frontend", "page", "component", "layout", "css")):
+            return ("dept-product-design", "Autonomous Product & UX Design Implementation", 1)
+        if any(k in low for k in ("sql", "database", "schema", "migration", "analytics", "data")):
+            return ("dept-data", "Autonomous Data & Schema Engineering", 1)
+        if any(k in low for k in ("test", "pytest", "qa", "regression", "verify", "coverage")):
+            return ("dept-qa", "Autonomous QA Verification & Test Engineering", 1)
+        if any(k in low for k in ("deploy", "docker", "ci/cd", "release", "build", "infra")):
+            return ("dept-operations", "Autonomous Build & Operations Readiness", 1)
+        if any(k in low for k in ("price", "cost", "budget", "finance", "revenue")):
+            return ("dept-finance", "Autonomous Financial & Cost Analysis", 1)
+        if any(k in low for k in ("marketing", "launch", "docs", "readme", "blog", "announce")):
+            return ("dept-marketing", "Autonomous Documentation & Launch Strategy", 1)
+        return ("dept-engineering", "Autonomous Software Engineering & Implementation", 1)
+
     def create_and_run_objective(
         self,
         *,
@@ -77,6 +113,10 @@ class CompanyOrchestrator:
         project_id: str | None = None,
         title: str | None = None,
         execute_now: bool = True,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        mode: str = "company",
+        auto_learn: bool = True,
     ) -> dict[str, Any]:
         clean_obj = objective.strip()
         if not clean_obj:
@@ -87,7 +127,7 @@ class CompanyOrchestrator:
             "titan_company_objective",
             PermissionLevel.LEVEL_1_READ_ONLY,
             project_id=project_id,
-            details={"user_scope": user_scope, "objective": clean_obj[:180]},
+            details={"user_scope": user_scope, "objective": clean_obj[:180], "mode": mode},
         )
 
         prefix = "" if user_scope == "default" else f"{user_scope}:"
@@ -105,13 +145,19 @@ class CompanyOrchestrator:
                 (cproj_id, user_scope, proj_title, clean_obj, ceo_id),
             )
 
+        workflow_steps: tuple[tuple[str, str, int], ...] = (
+            (self._select_specialist_step(clean_obj),)
+            if mode == "specialist"
+            else DEPARTMENT_WORKFLOW
+        )
+
         # CEO decomposes objective into department tasks assigned to real department leads
         created_tasks: list[dict[str, Any]] = []
         prev_tier_ids: list[str] = []
         current_priority = 1
         current_tier_ids: list[str] = []
 
-        for dept_id, step_title, priority in DEPARTMENT_WORKFLOW:
+        for dept_id, step_title, priority in workflow_steps:
             if priority != current_priority:
                 prev_tier_ids = list(current_tier_ids)
                 current_tier_ids = []
@@ -148,10 +194,23 @@ class CompanyOrchestrator:
             current_tier_ids.append(tid)
             created_tasks.append({"id": tid, "dept_id": dept_id, "assignee": assignee})
 
-        self._audit(user_scope, ceo_id, "objective_decomposed", cproj_id, {"task_count": len(created_tasks)})
+        self._audit(
+            user_scope,
+            ceo_id,
+            "objective_decomposed",
+            cproj_id,
+            {"task_count": len(created_tasks), "mode": mode, "preferred_provider": preferred_provider or "auto"},
+        )
 
         if execute_now:
-            self.execute_project_tasks(cproj_id, user_scope=user_scope, repo_project_id=project_id)
+            self.execute_project_tasks(
+                cproj_id,
+                user_scope=user_scope,
+                repo_project_id=project_id,
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
+                auto_learn=auto_learn,
+            )
 
         return self.get_project_detail(cproj_id, user_scope=user_scope)
 
@@ -161,6 +220,9 @@ class CompanyOrchestrator:
         *,
         user_scope: str = "default",
         repo_project_id: str | None = None,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        auto_learn: bool = True,
     ) -> None:
         with self._worker_sem:
             with self.db_manager.connection() as conn:
@@ -178,8 +240,21 @@ class CompanyOrchestrator:
                     ).fetchall()
                 ]
 
+            objective_text = str(proj["objective"] or proj["title"] or "")
             completed_ids: set[str] = {t["id"] for t in tasks if t["status"] == "completed"}
+            upstream_deliverables: list[dict[str, Any]] = [
+                {
+                    "employee_name": t["assigned_employee_id"],
+                    "department_id": t["department_id"],
+                    "title": t["title"],
+                    "deliverable": str(t.get("deliverable_text") or ""),
+                }
+                for t in tasks
+                if t["status"] == "completed" and t.get("deliverable_text")
+            ]
             blocked_by_approval = False
+            providers_used: set[str] = set()
+            lessons_recorded = 0
 
             for t in tasks:
                 if t["status"] in ("completed", "cancelled", "failed"):
@@ -200,15 +275,37 @@ class CompanyOrchestrator:
                     blocked_by_approval = True
                     continue
 
-                ok = self._run_single_task(t, user_scope=user_scope, repo_project_id=repo_project_id)
-                if ok:
+                run_info = self._run_single_task(
+                    t,
+                    objective=objective_text,
+                    upstream_deliverables=upstream_deliverables,
+                    user_scope=user_scope,
+                    repo_project_id=repo_project_id,
+                    preferred_provider=preferred_provider,
+                    preferred_model=preferred_model,
+                    auto_learn=auto_learn,
+                )
+                if run_info["ok"]:
                     completed_ids.add(t["id"])
+                    providers_used.add(str(run_info.get("provider_used") or "local-grounded"))
+                    if run_info.get("lesson_recorded_id"):
+                        lessons_recorded += 1
+                    upstream_deliverables.append(
+                        {
+                            "employee_name": run_info.get("employee_name", t["assigned_employee_id"]),
+                            "department_id": t["department_id"],
+                            "title": t["title"],
+                            "deliverable": str(run_info.get("deliverable") or ""),
+                        }
+                    )
 
             prefix = "" if user_scope == "default" else f"{user_scope}:"
             ceo_id = f"{prefix}titan-emp-001"
             final_status = "waiting_approval" if blocked_by_approval else "completed"
+            provider_note = f" via {', '.join(sorted(providers_used))}" if providers_used else ""
+            learn_note = f" | {lessons_recorded} lesson(s) self-learned" if lessons_recorded else ""
             summary = (
-                f"CEO consolidated {len(completed_ids)}/{len(tasks)} verified deliverables"
+                f"CEO consolidated {len(completed_ids)}/{len(tasks)} verified deliverables{provider_note}{learn_note}"
                 + (" (awaiting Super Admin approval on sensitive tasks)." if blocked_by_approval else ".")
             )
             with self.db_manager.transaction() as conn:
@@ -231,13 +328,24 @@ class CompanyOrchestrator:
             except NeuronError:
                 pass
 
-    def _run_single_task(self, task: dict[str, Any], *, user_scope: str, repo_project_id: str | None) -> bool:
+    def _run_single_task(
+        self,
+        task: dict[str, Any],
+        *,
+        objective: str,
+        upstream_deliverables: list[dict[str, Any]],
+        user_scope: str,
+        repo_project_id: str | None,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        auto_learn: bool = True,
+    ) -> dict[str, Any]:
         emp_id = task["assigned_employee_id"]
         emp = self.registry.get_employee(emp_id, user_scope=user_scope)
         if emp["is_paused"]:
             with self.db_manager.transaction() as conn:
                 conn.execute("UPDATE company_tasks SET status = 'failed', error_message = 'Employee is paused' WHERE id = ?;", (task["id"],))
-            return False
+            return {"ok": False}
 
         with self.db_manager.transaction() as conn:
             conn.execute("UPDATE company_tasks SET status = 'running' WHERE id = ?;", (task["id"],))
@@ -245,23 +353,20 @@ class CompanyOrchestrator:
 
         try:
             dept_id = task["department_id"]
-            if dept_id == "dept-engineering":
-                hits = self.indexing_pipeline.search_files(task["description"], project_id=repo_project_id, limit=5)
-                deliverable = f"[{emp['name']} / {emp['role']}] Architecture & code scan verified {len(hits)} indexed file(s)."
-            elif dept_id in ("dept-ai-research", "dept-product-design"):
-                ctx = self.cognitive_engine.prepare_task_context(task["description"], project_id=repo_project_id, context_budget=1800)
-                deliverable = (
-                    f"[{emp['name']} / {emp['role']}] Intent '{ctx['intent']['category']}' analyzed across "
-                    f"{len(ctx.get('relevant_files', []))} files (~{ctx.get('estimated_token_count', 0)} tokens)."
-                )
-            elif dept_id == "dept-data":
-                mems = self.memory_engine.list_memories(limit=5)
-                deliverable = f"[{emp['name']} / {emp['role']}] Data pipeline & {len(mems)} memory records verified."
-            else:
-                deliverable = f"[{emp['name']} / {emp['role']}] Completed '{task['title']}' with verified audit trail."
+            result = self.autonomous_worker.execute_task(
+                employee=emp,
+                task=task,
+                objective=objective,
+                upstream_deliverables=upstream_deliverables,
+                user_scope=user_scope,
+                repo_project_id=repo_project_id,
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
+                auto_learn=auto_learn,
+            )
+            deliverable = result.deliverable
 
-            valid = bool(deliverable.strip())
-            if not valid:
+            if not deliverable.strip():
                 raise RuntimeError("Empty deliverable failed validation.")
 
             with self.db_manager.transaction() as conn:
@@ -283,8 +388,31 @@ class CompanyOrchestrator:
                     """,
                     (emp_id,),
                 )
-            self._audit(user_scope, emp_id, "task_completed", task["id"], {"department_id": dept_id})
-            return True
+            self._audit(
+                user_scope,
+                emp_id,
+                "task_completed",
+                task["id"],
+                {
+                    "department_id": dept_id,
+                    "provider": result.provider_used,
+                    "model": result.model_used,
+                    "self_eval_score": result.self_eval_score,
+                    "inspected_files": len(result.inspected_files),
+                    "lessons_recalled": result.lessons_recalled,
+                    "lesson_recorded_id": result.lesson_recorded_id,
+                    "proposal_created_id": result.proposal_created_id,
+                },
+            )
+            return {
+                "ok": True,
+                "employee_name": emp["name"],
+                "deliverable": deliverable,
+                "provider_used": result.provider_used,
+                "model_used": result.model_used,
+                "self_eval_score": result.self_eval_score,
+                "lesson_recorded_id": result.lesson_recorded_id,
+            }
         except Exception as exc:
             with self.db_manager.transaction() as conn:
                 conn.execute(
@@ -296,7 +424,7 @@ class CompanyOrchestrator:
                     (emp_id,),
                 )
             self._audit(user_scope, emp_id, "task_failed", task["id"], {"error": str(exc)})
-            return False
+            return {"ok": False}
 
     def approve_task(self, task_id: str, approved_by: str = "super_admin", user_scope: str = "default") -> dict[str, Any]:
         with self.db_manager.transaction() as conn:

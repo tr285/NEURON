@@ -208,6 +208,83 @@ DEFAULT_PROVIDER_CONFIGS: tuple[dict[str, Any], ...] = (
         "disclosure": "Requests are sent to NVIDIA NIM API using your configured API key; models are discovered dynamically via /models.",
         "models": [],
     },
+    {
+        "id": "prov-huggingface",
+        "name": "huggingface",
+        "provider_type": "huggingface",
+        "base_url": "https://router.huggingface.co/v1",
+        "env_key": "HF_TOKEN",
+        "disclosure": "Requests are sent to Hugging Face Inference Providers (router.huggingface.co/v1) using your Hugging Face token.",
+        "models": [
+            ModelCapability(
+                model_id="Qwen/Qwen2.5-Coder-32B-Instruct",
+                provider_name="huggingface",
+                display_name="Qwen 2.5 Coder 32B (HF)",
+                context_window=32768,
+                is_free_tier=True,
+                supports_code=True,
+                supports_planning=True,
+                supports_structured_outputs=True,
+                tier="reasoning",
+            ),
+            ModelCapability(
+                model_id="Qwen/Qwen2.5-72B-Instruct",
+                provider_name="huggingface",
+                display_name="Qwen 2.5 72B Instruct (HF)",
+                context_window=32768,
+                is_free_tier=True,
+                supports_code=True,
+                supports_planning=True,
+                supports_structured_outputs=True,
+                tier="reasoning",
+            ),
+            ModelCapability(
+                model_id="deepseek-ai/DeepSeek-V3-0324",
+                provider_name="huggingface",
+                display_name="DeepSeek V3 0324 (HF)",
+                context_window=65536,
+                is_free_tier=True,
+                supports_code=True,
+                supports_planning=True,
+                supports_structured_outputs=True,
+                tier="reasoning",
+            ),
+            ModelCapability(
+                model_id="deepseek-ai/DeepSeek-R1",
+                provider_name="huggingface",
+                display_name="DeepSeek R1 Reasoning (HF)",
+                context_window=65536,
+                is_free_tier=True,
+                supports_code=True,
+                supports_planning=True,
+                supports_structured_outputs=False,
+                is_thinking_heavy=True,
+                tier="reasoning",
+            ),
+            ModelCapability(
+                model_id="meta-llama/Llama-3.3-70B-Instruct",
+                provider_name="huggingface",
+                display_name="Llama 3.3 70B Instruct (HF)",
+                context_window=65536,
+                is_free_tier=True,
+                supports_code=True,
+                supports_planning=True,
+                supports_structured_outputs=True,
+                tier="reasoning",
+            ),
+            ModelCapability(
+                model_id="Qwen/Qwen2.5-7B-Instruct",
+                provider_name="huggingface",
+                display_name="Qwen 2.5 7B Fast (HF)",
+                context_window=32768,
+                is_free_tier=True,
+                supports_code=True,
+                supports_planning=True,
+                supports_structured_outputs=True,
+                tier="fast",
+            ),
+        ],
+    },
 )
 
 
@@ -380,9 +457,28 @@ class OnlineProviderAdapter:
                         tier = "fast"
                     else:
                         tier = "standard"
+                elif self.provider_type == "huggingface":
+                    mid_low = mid.lower()
+                    is_non_text = any(
+                        tok in mid_low
+                        for tok in ("whisper", "flux", "stable-diffusion", "sdxl", "tts", "embed", "rerank", "bge-")
+                    )
+                    if is_non_text:
+                        continue
+                    is_free = True
+                    supports_code = True
+                    supports_planning = True
+                    is_thinking_heavy = any(tok in mid_low for tok in ("-r1", "qwq", "thinking", "reasoning"))
+                    supports_structured = not is_thinking_heavy
+                    if any(tok in mid_low for tok in ("coder", "70b", "72b", "32b", "deepseek", "r1", "qwen3", "llama-3.3")):
+                        tier = "reasoning"
+                    elif any(tok in mid_low for tok in ("7b", "8b", "3b", "mini", "small", "flash")):
+                        tier = "fast"
+                    else:
+                        tier = "standard"
                 else:
-                    # Groq / generic OpenAI-compatible
-                    is_free = self.name == "groq"
+                    # Groq / NVIDIA / generic OpenAI-compatible
+                    is_free = self.name in ("groq", "nvidia")
                     supports_code = True
                     supports_planning = True
                     supports_structured = self.name == "groq"
@@ -717,7 +813,11 @@ class OnlineModelRegistry:
         prov = self.get_provider(provider_name)
         env_key = (prov.get("config") or {}).get("env_key")
         if env_key:
-            return os.environ.get(str(env_key)) or None
+            val = os.environ.get(str(env_key))
+            if val:
+                return val
+            if str(env_key) == "HF_TOKEN":
+                return os.environ.get("HUGGINGFACE_API_KEY") or None
         return None
 
     def delete_api_key(self, provider_name: str) -> bool:
@@ -753,7 +853,7 @@ class OnlineModelRegistry:
         env_key = d["config"].get("env_key")
         has_key = bool(self.keychain.get_secret(d["name"], "api_key")) or bool(
             env_key and os.environ.get(str(env_key))
-        )
+        ) or bool(env_key == "HF_TOKEN" and os.environ.get("HUGGINGFACE_API_KEY"))
         d["has_api_key"] = has_key
         return d
 

@@ -37,6 +37,20 @@ class CompanyObjectiveRequest(BaseModel):
     title: str | None = Field(default=None, max_length=120)
     project_id: str | None = None
     execute_now: bool = True
+    preferred_provider: str | None = None
+    preferred_model: str | None = None
+    mode: str = "company"  # company | specialist
+    auto_learn: bool = True
+
+
+class CompanyCommandRequest(BaseModel):
+    command: str = Field(..., min_length=1, max_length=3000)
+    title: str | None = Field(default=None, max_length=120)
+    project_id: str | None = None
+    preferred_provider: str | None = None
+    preferred_model: str | None = None
+    mode: str = "specialist"  # specialist | company
+    auto_learn: bool = True
 
 
 class CompanyMessageRequest(BaseModel):
@@ -209,6 +223,32 @@ def create_company_objective(
         project_id=payload.project_id,
         title=payload.title,
         execute_now=payload.execute_now,
+        preferred_provider=payload.preferred_provider,
+        preferred_model=payload.preferred_model,
+        mode=payload.mode,
+        auto_learn=payload.auto_learn,
+    )
+
+
+@router.post("/command", status_code=201)
+def run_company_autonomous_command(
+    payload: CompanyCommandRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """One-command autonomous execution with Hugging Face / configured LLM and automatic self-learning."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_orchestrator.create_and_run_objective(
+        objective=payload.command,
+        user_scope=scope,
+        project_id=payload.project_id,
+        title=payload.title,
+        execute_now=True,
+        preferred_provider=payload.preferred_provider,
+        preferred_model=payload.preferred_model,
+        mode=payload.mode,
+        auto_learn=payload.auto_learn,
     )
 
 

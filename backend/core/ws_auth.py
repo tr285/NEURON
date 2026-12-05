@@ -46,8 +46,8 @@ class WSAuthMiddleware(BaseHTTPMiddleware):
 
             # Validate token
             try:
-                user = self.auth_service.get_current_user(token)
-                if not user or user.status != "active":
+                user = self.auth_service.authenticate_token(token)
+                if not user or user.get("status") != "active":
                     return Response(
                         status_code=401,
                         content="Invalid or expired token.",
@@ -90,8 +90,8 @@ async def authenticate_websocket(websocket: WebSocket, auth_service: Optional[Au
         return None
 
     try:
-        user = auth_service.get_current_user(token)
-        if not user or user.status != "active":
+        user = auth_service.authenticate_token(token)
+        if not user or user.get("status") != "active":
             await websocket.close(code=4001, reason="Invalid or expired token")
             return None
         return user

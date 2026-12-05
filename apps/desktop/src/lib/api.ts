@@ -1023,7 +1023,10 @@ export interface CompanyTask {
   dependencies_json: string;
   requires_approval: number;
   approved_by: string | null;
-  result_summary: string;
+  result_summary?: string;
+  deliverable_text?: string;
+  assignee_name?: string;
+  assignee_role?: string;
   validation_passed: number;
   error_message: string;
   created_at: string;
@@ -1132,10 +1135,28 @@ export function resumeCompanyEmployee(empId: string) {
   return request<CompanyEmployee>(`/company/employees/${empId}/resume`, { method: "POST" });
 }
 
-export function dispatchCompanyObjective(objective: string, title?: string, executeNow = true) {
+export function dispatchCompanyObjective(
+  objective: string,
+  title?: string,
+  executeNow = true,
+  options?: {
+    preferred_provider?: string;
+    preferred_model?: string;
+    mode?: "company" | "specialist";
+    auto_learn?: boolean;
+  }
+) {
   return request<CompanyProject>("/company/objectives", {
     method: "POST",
-    body: JSON.stringify({ objective, title, execute_now: executeNow }),
+    body: JSON.stringify({
+      objective,
+      title,
+      execute_now: executeNow,
+      preferred_provider: options?.preferred_provider || undefined,
+      preferred_model: options?.preferred_model || undefined,
+      mode: options?.mode ?? "company",
+      auto_learn: options?.auto_learn ?? true,
+    }),
   });
 }
 
