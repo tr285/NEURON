@@ -1,0 +1,85 @@
+name: NEURON CI & Release Pipeline
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  backend-tests:
+    name: Backend Python Tests
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Python dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+      - name: Run backend test suite
+        env:
+          NEURON_DISABLE_KEYCHAIN: "1"
+        run: .venv/bin/pytest -q -k "not test_openrouter_live_verification_if_configured"
+
+  frontend-builds:
+    name: Desktop & Web Frontend Builds
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build NEURON Desktop UI
+        run: |
+          npm --prefix apps/desktop ci
+          npm --prefix apps/desktop run build
+      - name: Build NEURON Public Website
+        run: |
+          npm --prefix apps/web install
+          npm --prefix apps/web run build
+
+  macos-arm64-release:
+    name: Build macOS ARM64 Tauri App & Checksums
+    needs: [backend-tests, frontend-builds]
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build PyInstaller backend sidecar
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt pyinstaller
+          .venv/bin/pyinstaller --noconfirm --onefile --name neuron-backend backend/main.py
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp dist/neuron-backend apps/desktop/src-tauri/binaries/neuron-backend-aarch64-apple-darwin
+      - name: Build Tauri ARM64 Bundle
+        run: |
+          npm --prefix apps/desktop ci
+          npm --prefix apps/desktop run tauri build -- --target aarch64-apple-darwin
+      - name: Generate SHA-256 Checksums
+        run: |
+          cd apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg
+          shasum -a 256 *.dmg > SHA256SUMS.txt
+      - name: Upload Release Artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/SHA256SUMS.txt

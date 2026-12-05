@@ -1,0 +1,38 @@
+# NEURON Living World — Phase 1 Complete Audit & Prioritized Bug Report
+
+**Branch**: `living-world-aaa`  
+**Hardware / GPU**: Apple M1 (`ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)`)  
+**Baseline Evidence**: `docs/living_world/baseline/report.json` + 17 screenshots (`01_overview_default.png` through `04_quality_ultra.png`)
+
+---
+
+## Baseline Measurements Summary
+
+- **WebGL2 Renderer**: `ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)`
+- **Default Overview**: ~60 FPS (`p95`: 17.3–17.4 ms), `248–251` draw calls, `121,010–121,046` triangles, `255` geometries, `122` textures, `1,369` scene objects, `80` skinned meshes, `96.9–104.9 MB` JS heap, DPR `2`.
+- **Quality Toggle Leak Observed (`LOW → BALANCED → ULTRA`)**:
+  - `LOW` (`dpr=1`): `450` geometries, `226` textures, `107.0–108.8 MB` heap
+  - `BALANCED` (`dpr=1.5`): `460` geometries, `268` textures, `103.8 MB` heap
+  - `ULTRA` (`dpr=2`): `460` geometries, `268` textures, `111.8–113.5 MB` heap
+  - Clicking quality buttons nearly **doubled** GPU geometries (`255 → 460`) and more than **doubled** textures (`122 → 268`).
+- **Missing Tier**: `CINEMATIC` quality preset button does not exist (`FAIL quality CINEMATIC button not present`).
+- **Console Errors / Exceptions / Failed Network Requests**: 0 during baseline idle capture.
+
+---
+
+## Prioritized Defect Inventory
+
+| ID | Severity | Title | Affected Files | Root Cause | Proposed Fix |
+|----|----------|-------|----------------|------------|--------------|
+| **P0-1** | **Critical** | Skeleton Retargeting Body Horror (inverted legs, twisted heads, zigzag Michelle limbs) | `apps/desktop/src/components/world/animationRetarget.ts` | Naive track-name copy copies Xbot's `.position` (cm scale, 0.01 Armature) & `.scale` tracks and raw `.quaternion` values directly onto `readyplayer.me.glb` (meter scale, `LeftUpLeg` rotated 180° Z, A-pose shoulders) and `Michelle.glb` (`Hips` -90° X), flipping legs upside-down (`03_tukaram_full_body.png`), twisting neck/head (`03_atlas_face_closeup.png`), and zig-zagging arms (`02_cam_meeting.png`). | Rewrite `animationRetarget.ts` with rest-pose-aware delta-quaternion conversion (`captureRigRestFrames`, local→world→targetLocal with A-pose arm damping) and strip all `.position` and `.scale` tracks. |
+| **P0-2** | **Critical** | Wrong-Axis & Accumulating Procedural Seated Pose | `apps/desktop/src/components/world/AgentCharacter3D.tsx:627-640,769-830` | Premultiplies local `X_AXIS` on 180°-rotated RPM hip/leg bones (bending thighs backward/upward through chest) and mutates bones every frame while `paused === true`. | Replace with `characterAnimator.ts` using character-space rotation (`applyCharacterSpaceRotation`) derived from captured parent world rest frames, and evaluate cleanly without accumulation when paused. |
+| **P0-3** | **Critical** | GPU Geometry/Texture Memory Leak on Quality Toggle | `apps/desktop/src/components/world/AgentCharacter3D.tsx:492-495` | `useMemo` for `cloneAndStyleCharacter` includes `castShadow` (`quality !== "low"`), triggering full GLB re-cloning and pattern texture creation on quality switches with zero `dispose()`. | Remove `castShadow` from `useMemo` deps, update `castShadow` in `useEffect`, and dispose cloned materials & procedural accessories on unmount. |
+| **P0-4** | **High** | Camera Clipping Into Monitors & OrbitControls Fight | `apps/desktop/src/pages/LivingWorldPage.tsx:120-200` | `full_body` and `face_closeup` place the camera in front of seated characters (`+fx`, facing `-Z`) directly inside/behind the desk monitor (`03_orion_full_body.png`), and `useFrame` calls `camera.lookAt` without updating `OrbitControls.target`. | Build collision-aware `WorldCameraRig.tsx` that frames seated characters from an unobstructed front-3/4 angle beside desks, resolves AABB collisions against desks/monitors/Neural Core/walls, and syncs `controlsRef.current.target`. |
+| **P0-5** | **High** | Full-Body Pattern Texture Bleed Over Face/Hair | `apps/desktop/src/components/world/AgentCharacter3D.tsx:423-430` | Assigns striped procedural texture to Michelle's unified single-material mesh (`Ch03_Body`), painting red stripes across Shrushti's skin, face, and hair (`03_tukaram_full_body.png`). | Never overwrite `Ch03_Body.map` on Michelle-based models; differentiate employees via anatomy proportions, headwear/hairstyles, and accessories. |
+| **P0-6** | **High** | Stuck `Collaborating` State After Completed Meetings | `backend/organization/service.py:661-675` | `hold_meeting()` writes `status = 'completed'` to `org_meetings` immediately, yet updates all 5 participating `world_agents` to `state = 'Collaborating'` forever and sets `org_employees.availability = 'in_meeting'`. | Reset participants back to `Idle` at their `home_location_id` (and `availability = 'available'`) upon meeting completion, preserving the completed meeting record & messages. |
+| **P0-7** | **High** | Clone Characters & Duplicate Accessories | `apps/desktop/src/components/world/AgentCharacter3D.tsx:80-210,301-365` | 8 characters share `readyplayer.me.glb` silhouettes; ORION/NOVA/SAGE wear identical hats (`showHeadwear: true`); Harshal receives two overlapping wristwatches (`301-318` and `357-365`). | Create `characterProfiles.ts` with per-archetype proportion scaling, sculpted distinct hairstyles (removing generic hats), skin PBR settings, unique accessories, and remove the duplicate watch. |
+| **P0-8** | **Medium** | Flat Neon/Wireframe Environment & Clipped Shadow Frustum | `LabEnvironment3D.tsx`, `WorldDistricts3D.tsx`, `NeuralCore3D.tsx`, `LivingWorldPage.tsx` | Wireframe `<gridHelper>`, solid yellow emissive hex pads (`02_cam_meeting.png`), default ±5m directional shadow frustum cutting off shadows outside center, zero PBR maps, zero instancing (`251` draw calls, up to 72 individual node meshes in `NeuralCore3D`). | Add cached procedural PBR maps (`pbrTextures.ts`), `InstancedMesh` across walls/racks/beams/planters/neural nodes, `<lineSegments>` for graph edges, honed basalt plinths with subtle accent rims, ±32m shadow frustum, `<ContactShadows>`, and atmospheric day/night grading. |
+| **P0-9** | **Medium** | No Obstacle-Aware Pathfinding | `AgentCharacter3D.tsx:649-688` | Direct vector interpolation walks straight through the Neural Core pedestal, desks, and conference table. | Implement 2D occupancy grid + smoothed A* pathfinder in `worldNavigation.ts`. |
+| **P0-10** | **Medium** | Missing Unified Character FSM & Action Interface | `characterIntelligence.ts` | Lacks explicit 13-state FSM validation, invalid transition blocking, duplicate-task prevention, stuck watchdog, and standardized 13-action controller API. | Implement `CharacterBehaviourController` in `characterController.ts` covering all 13 states, 19 animations, and 13 validated actions. |
+| **P0-11** | **Medium** | Missing Per-Agent Interactive Controls | `LivingWorldPage.tsx`, `backend/world/simulation.py` | UI only supports global simulation pause/reset and global objective dispatch; users cannot pause/resume individual agents, command movement, trigger interactions, or assign single-agent tasks. | Add per-agent `is_paused`, `/world/agents/{id}/pause`, `/resume`, `/command` endpoints and interactive inspector controls in `LivingWorldPage.tsx`. |
+| **P0-12** | **Medium** | Missing 4 Quality Tiers (`Low/Medium/High/Cinematic`) & Live Perf HUD | `LivingWorldPage.tsx`, `database/migrations/007` | UI exposes `LOW / BALANCED / ULTRA` and no live FPS/draw-call/memory HUD. | Add Migration 015 supporting `low / medium / high / cinematic` (with `balanced` mapped cleanly), 4 UI tier buttons, and live `Perf` HUD powered by `WorldPerfProbe`. |

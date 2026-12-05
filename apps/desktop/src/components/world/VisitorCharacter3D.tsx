@@ -9,18 +9,29 @@ import {
   BODY_PROFILES,
   applyBodyProfileToSkeleton,
   pickBaseModelForPresentation,
+  getBodyMeshScale,
 } from "./bodyProfiles";
 
 export interface VisitorAppearanceConfig {
   bodyProfileId: string;
   topColor: string;
+  bottomColor: string;
+  footwearColor: string;
+  accentColor: string;
   skinTint: string;
+  hairColor: string;
+  hairStyle: string;
 }
 
 export const DEFAULT_VISITOR_APPEARANCE: VisitorAppearanceConfig = {
   bodyProfileId: "andro_balanced",
   topColor: "#0f766e",
+  bottomColor: "#0d1b1a",
+  footwearColor: "#111827",
+  accentColor: "#2dd4bf",
   skinTint: "#dfb496",
+  hairColor: "#1b1d24",
+  hairStyle: "short_part",
 };
 
 export interface VisitorCharacter3DProps {
@@ -82,6 +93,7 @@ function VisitorMesh({
 }) {
   const body = BODY_PROFILES[appearance.bodyProfileId] ?? BODY_PROFILES.andro_balanced;
   const modelPath = pickBaseModelForPresentation(body.presentation, 0);
+  const meshScale = getBodyMeshScale(body);
   const gltf = useGLTF(modelPath);
   const animGltf = useGLTF("/models/agents/Xbot.glb");
   const { cloned, normalizedScale, yOffset } = useMemo(() => {
@@ -94,6 +106,10 @@ function VisitorMesh({
         const meshName = (mesh.name || "").toLowerCase();
         if (meshName.includes("shirt") || meshName.includes("top") || meshName.includes("jacket") || mName.includes("outfit_top")) {
           mesh.material = new THREE.MeshStandardMaterial({ color: appearance.topColor, roughness: 0.65 });
+        } else if (meshName.includes("pants") || meshName.includes("bottom") || mName.includes("outfit_bottom")) {
+          mesh.material = new THREE.MeshStandardMaterial({ color: appearance.bottomColor, roughness: 0.76 });
+        } else if (meshName.includes("shoe") || meshName.includes("footwear") || mName.includes("outfit_footwear")) {
+          mesh.material = new THREE.MeshStandardMaterial({ color: appearance.footwearColor, roughness: 0.42 });
         } else if (mName.includes("ch03_body")) {
           const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
           mat.color = new THREE.Color("#ffffff").lerp(new THREE.Color(appearance.topColor), 0.45);
@@ -112,7 +128,7 @@ function VisitorMesh({
     box.getSize(size);
     const scale = body.targetHeight / (size.y > 0.01 ? size.y : 1.75);
     return { cloned: c, normalizedScale: scale, yOffset: -box.min.y * scale };
-  }, [gltf.scene, body, appearance.topColor, appearance.skinTint]);
+  }, [gltf.scene, body, appearance.topColor, appearance.bottomColor, appearance.footwearColor, appearance.skinTint]);
 
   const mixer = useMemo(() => new THREE.AnimationMixer(cloned), [cloned]);
   const actions = useMemo(() => {
@@ -147,7 +163,8 @@ function VisitorMesh({
   });
 
   if (!visible) return null;
-  return <primitive object={cloned} scale={normalizedScale} position={[0, yOffset, 0]} />;
+  const [sx, sy, sz] = meshScale;
+  return <primitive object={cloned} scale={[normalizedScale * sx, normalizedScale * sy, normalizedScale * sz]} position={[0, yOffset, 0]} />;
 }
 
 export function VisitorCharacter3D({

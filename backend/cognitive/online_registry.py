@@ -199,6 +199,15 @@ DEFAULT_PROVIDER_CONFIGS: tuple[dict[str, Any], ...] = (
             ),
         ],
     },
+    {
+        "id": "prov-nvidia",
+        "name": "nvidia",
+        "provider_type": "openai_compatible",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "env_key": "NVIDIA_API_KEY",
+        "disclosure": "Requests are sent to NVIDIA NIM API using your configured API key; models are discovered dynamically via /models.",
+        "models": [],
+    },
 )
 
 
@@ -233,12 +242,14 @@ class OnlineProviderAdapter:
         base_url: str,
         timeout_seconds: float = 45.0,
         client: httpx.AsyncClient | None = None,
+        allow_paid: bool = False,
     ) -> None:
         self.name = name
         self.provider_type = provider_type
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self._external_client = client
+        self.allow_paid = allow_paid
 
     def _build_client(self) -> httpx.AsyncClient:
         if self._external_client is not None:
@@ -278,6 +289,13 @@ class OnlineProviderAdapter:
                         )
                     )
                 return models
+
+            if not api_key or not api_key.strip():
+                raise ProviderError(
+                    f"Missing API key for provider '{self.name}'.",
+                    status_code=401,
+                )
+            api_key = api_key.strip()
 
             if self.provider_type == "cloudflare":
                 account_id = cfg.get("account_id") or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
@@ -455,6 +473,24 @@ class OnlineProviderAdapter:
                     is_free_tier=model.is_free_tier,
                     raw_usage=usage,
                 )
+
+            if not api_key or not api_key.strip():
+                raise ProviderError(
+                    f"Missing API key for provider '{self.name}'.",
+                    status_code=401,
+                )
+            api_key = api_key.strip()
+            if not self.allow_paid:
+                if not model.is_free_tier:
+                    raise ProviderError(
+                        f"Paid model '{model.model_id}' is blocked by NEURON spending policy (allow_paid=False).",
+                        status_code=403,
+                    )
+                if self.provider_type == "openrouter" and model.model_id != "openrouter/free" and not model.model_id.endswith(":free"):
+                    raise ProviderError(
+                        f"OpenRouter model '{model.model_id}' is not an explicitly verified ':free' model and is blocked.",
+                        status_code=403,
+                    )
 
             if self.provider_type == "cloudflare":
                 account_id = cfg.get("account_id") or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
@@ -659,7 +695,10 @@ class OnlineModelRegistry:
 
     def set_api_key(self, provider_name: str, api_key: str) -> None:
         self.get_provider(provider_name)
-        self.keychain.set_secret(provider_name, "api_key", api_key)
+        cleaned = api_key.strip()
+        if len(cleaned) < 4:
+            raise ValueError("API key must be at least 4 non-whitespace characters.")
+        self.keychain.set_secret(provider_name, "api_key", cleaned)
         with self.db_manager.transaction() as conn:
             conn.execute(
                 """

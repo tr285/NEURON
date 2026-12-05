@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
+
+from backend.core.ws_auth import authenticate_websocket
 
 from backend.api.schemas import (
     AntigravityConfigRequest,
@@ -51,6 +54,7 @@ from backend.api.schemas import (
     SystemResourcesResponse,
     VoiceSettingsRequest,
     VoiceSpeakRequest,
+    WorldAgentCommandRequest,
     WorldSettingsUpdateRequest,
     WorldTaskCreateRequest,
 )
@@ -881,7 +885,7 @@ async def test_antigravity_mcp_handshake(request: Request) -> dict:
     return {
         "connected": True,
         "server_name": init_res.server_info.name if init_res.server_info else "NEURON",
-        "protocol_version": str(init_res.protocol_version),
+        "protocol_version": init_res.protocol_version,
         "tools_count": len(tool_names),
         "tools": tool_names,
         "init_latency_ms": round(init_ms, 2),
@@ -951,6 +955,11 @@ def get_recent_live_events(request: Request, after_seq: int = 0, limit: int = 10
 @router.websocket("/events/ws")
 async def live_events_websocket(websocket: WebSocket, after_seq: int = 0) -> None:
     """Stream real-time NEURON events to connected desktop windows."""
+    # Authenticate WebSocket connection
+    user = await authenticate_websocket(websocket, websocket.app.state.auth_service)
+    if not user:
+        return
+
     bus = websocket.app.state.event_bus
     await bus.connect(websocket, after_seq=after_seq)
     try:
@@ -1062,6 +1071,27 @@ def list_world_agents(request: Request) -> list[dict]:
 @router.get("/world/agents/{agent_id}")
 def get_world_agent(agent_id: str, request: Request) -> dict:
     return request.app.state.world_engine.get_agent(agent_id)
+
+
+@router.post("/world/agents/{agent_id}/pause")
+def pause_world_agent(agent_id: str, request: Request) -> dict:
+    return request.app.state.world_engine.pause_agent(agent_id)
+
+
+@router.post("/world/agents/{agent_id}/resume")
+def resume_world_agent(agent_id: str, request: Request) -> dict:
+    return request.app.state.world_engine.resume_agent(agent_id)
+
+
+@router.post("/world/agents/{agent_id}/command")
+def command_world_agent(agent_id: str, payload: WorldAgentCommandRequest, request: Request) -> dict:
+    return request.app.state.world_engine.command_agent(
+        agent_id,
+        action=payload.action,
+        location_id=payload.location_id,
+        objective=payload.objective,
+        project_id=payload.project_id,
+    )
 
 
 @router.get("/world/tasks")

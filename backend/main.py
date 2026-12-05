@@ -73,6 +73,9 @@ from backend.memory.consolidation import MemoryConsolidationEngine
 from backend.memory.service import MemoryEngine
 from backend.reports.generator import TechnicalReportGenerator
 from backend.search.retrieval import HybridRetrievalEngine
+from backend.core.csrf import CSRFMiddleware
+from backend.core.rate_limit import RateLimitMiddleware
+from backend.core.ws_auth import WSAuthMiddleware
 from backend.security.autonomous import AutonomousPermissionManager
 from backend.security.boundaries import SecurityHeadersMiddleware
 from backend.world.simulation import WorldSimulationEngine
@@ -346,6 +349,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(RateLimitMiddleware, settings=resolved_settings)
+    app.add_middleware(CSRFMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.allowed_origins,

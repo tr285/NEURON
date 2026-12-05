@@ -30,7 +30,8 @@ export interface CharacterProfile {
   personality: string;
   modelPath: string;
   targetHeight: number;
-  /** Non-uniform [widthX, heightY, depthZ] variation for unique human silhouettes. */
+  /** Non-uniform [widthX, heightY, depthZ] variation for unique human silhouettes. 
+   * Derived from BodyProfile.meshScale for anatomical accuracy. */
   proportionScale: [number, number, number];
   /** Subtle skull/jaw/cheekbone variation applied to Head bone. */
   headScale?: [number, number, number];
@@ -59,6 +60,10 @@ export interface CharacterProfile {
     | "security_rig";
   availableActions: string[];
   interactionCapabilities: string[];
+  /** Clothing fit adjustments derived from BodyProfile for procedural garment adaptation. */
+  clothingFit?: import("./bodyProfiles").ClothingFitAdjustment;
+  /** Facial structure profile derived from BodyProfile. */
+  facialStructure?: import("./bodyProfiles").FacialStructureProfile;
 }
 
 export const CHARACTER_PROFILES: Record<string, CharacterProfile> = {

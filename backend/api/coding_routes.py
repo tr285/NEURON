@@ -140,6 +140,17 @@ def set_provider_key(
             )
         return reg.get_provider(provider_name)
     except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/models/providers/{provider_name}/key")
+def delete_provider_key(provider_name: str, request: Request) -> dict[str, Any]:
+    reg = request.app.state.online_registry
+    try:
+        reg.get_provider(provider_name)
+        reg.delete_api_key(provider_name)
+        return reg.set_provider_enabled(provider_name, False)
+    except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
@@ -200,6 +211,136 @@ async def approve_agent_task(
 @router.post("/agent/tasks/{task_id}/cancel")
 def cancel_agent_task(task_id: str, request: Request) -> dict[str, Any]:
     return cancel_coding_task(task_id, request)
+
+
+class ModelSettingsUpdateRequest(BaseModel):
+    offline_mode: bool | None = None
+    selected_openrouter_model: str | None = None
+
+
+class ModelInferRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=12000)
+    provider_name: str = Field(default="openrouter")
+    model_id: str | None = None
+    max_tokens: int = Field(default=512, ge=16, le=4096)
+
+
+@router.get("/models/settings")
+def get_model_settings(request: Request) -> dict[str, Any]:
+    db = request.app.state.db_manager
+    default_offline = bool(request.app.state.settings.offline_mode)
+    offline = default_offline
+    selected_model = "openrouter/free"
+    with db.connection() as conn:
+        row_off = conn.execute(
+            "SELECT value FROM application_settings WHERE key = 'offline_mode';"
+        ).fetchone()
+        if row_off is not None:
+            offline = str(row_off["value"]).strip().lower() in ("true", "1", "yes")
+        row_mod = conn.execute(
+            "SELECT value FROM application_settings WHERE key = 'selected_openrouter_model';"
+        ).fetchone()
+        if row_mod is not None:
+            selected_model = str(row_mod["value"])
+    return {
+        "offline_mode": offline,
+        "selected_openrouter_model": selected_model,
+        "free_only_enforced": True,
+        "allow_paid": False,
+    }
+
+
+@router.put("/models/settings")
+def update_model_settings(payload: ModelSettingsUpdateRequest, request: Request) -> dict[str, Any]:
+    db = request.app.state.db_manager
+    if payload.selected_openrouter_model is not None:
+        mid = payload.selected_openrouter_model.strip()
+        if mid != "openrouter/free" and not mid.endswith(":free"):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Paid or unverified OpenRouter model '{mid}' is blocked. Only ':free' models are permitted.",
+            )
+    with db.transaction() as conn:
+        if payload.offline_mode is not None:
+            conn.execute(
+                """
+                INSERT INTO application_settings (key, value, value_type, description)
+                VALUES ('offline_mode', ?, 'boolean', 'Offline-first mode enforcement')
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+                """,
+                ("true" if payload.offline_mode else "false",),
+            )
+        if payload.selected_openrouter_model is not None:
+            conn.execute(
+                """
+                INSERT INTO application_settings (key, value, value_type, description)
+                VALUES ('selected_openrouter_model', ?, 'string', 'Selected free OpenRouter model')
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+                """,
+                (payload.selected_openrouter_model.strip(),),
+            )
+    return get_model_settings(request)
+
+
+@router.post("/models/infer")
+async def run_free_model_inference(payload: ModelInferRequest, request: Request) -> dict[str, Any]:
+    from starlette.concurrency import run_in_threadpool
+    from backend.cognitive.router import ModelUnavailableError
+
+    settings = await run_in_threadpool(get_model_settings, request)
+    if settings["offline_mode"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Offline mode is enabled (offline_mode=true). Disable offline mode in Neural Model Lab to opt in to free cloud inference.",
+        )
+
+    reg = request.app.state.online_registry
+    try:
+        prov = await run_in_threadpool(reg.get_provider, payload.provider_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if not prov.get("enabled"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Provider '{payload.provider_name}' is disabled. Enable it before running online inference.",
+        )
+    if not prov.get("has_api_key"):
+        raise HTTPException(
+            status_code=401,
+            detail=f"No API key configured in macOS Keychain for '{payload.provider_name}'.",
+        )
+
+    chosen_model = payload.model_id or settings["selected_openrouter_model"]
+    if payload.provider_name == "openrouter" and chosen_model != "openrouter/free" and not chosen_model.endswith(":free"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Paid or unverified OpenRouter model '{chosen_model}' is blocked by NEURON free-only policy.",
+        )
+
+    router_engine = request.app.state.model_router
+    try:
+        resp = await router_engine.route_and_generate(
+            messages=[{"role": "user", "content": payload.prompt}],
+            preferred_provider=payload.provider_name,
+            preferred_model=chosen_model,
+            allow_paid=False,
+            max_tokens=payload.max_tokens,
+        )
+        return {
+            "provider": resp.provider_name,
+            "model": resp.model_id,
+            "text": resp.text,
+            "latency_ms": resp.latency_ms,
+            "prompt_tokens": resp.prompt_tokens,
+            "completion_tokens": resp.completion_tokens,
+            "is_free_tier": resp.is_free_tier,
+            "cost_usd": 0.0,
+        }
+    except ModelUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/ai/providers/status")

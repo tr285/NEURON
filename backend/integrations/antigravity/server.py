@@ -11,6 +11,7 @@ from backend.integrations.antigravity.context_adapter import (
     configure_mcp_stderr_logging,
 )
 from backend.integrations.antigravity.tools import NeuronMCPToolbox
+from backend.integrations.nvidia.mcp_server import register_nvidia_tools
 
 
 def create_mcp_server(services: NeuronServiceContainer | None = None) -> MCPServer:
@@ -174,6 +175,7 @@ def create_mcp_server(services: NeuronServiceContainer | None = None) -> MCPServ
     mcp.tool(description="Report NEURON cloud AI provider usage and verify zero Antigravity AI credit consumption.")(
         toolbox.neuron_get_provider_usage
     )
+    register_nvidia_tools(mcp)
 
     return mcp
 

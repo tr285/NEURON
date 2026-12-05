@@ -1,6 +1,8 @@
 import {
   BODY_PROFILES,
   pickBaseModelForPresentation,
+  getBodyMeshScale,
+  getClothingFit,
   type BodyPresentation,
   type BodyProfile,
 } from "./bodyProfiles";
@@ -402,6 +404,10 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
   const heightDelta = (((idx * 7) % 5) - 2) * 0.01;
   const targetHeight = Number((body.targetHeight + heightDelta).toFixed(2));
 
+  // Get body profile derived data for clothing fit and mesh scaling
+  const meshScale = getBodyMeshScale(body);
+  const clothingFit = getClothingFit(body);
+
   const silhouetteByDept: Record<string, CharacterProfile["clothingSilhouette"]> = {
     "dept-executive": "executive_suit",
     "dept-ai-research": "lab_coat",
@@ -429,7 +435,7 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
     personality: `${theme.label} specialist #${empNumber} (${body.label}).`,
     modelPath,
     targetHeight,
-    proportionScale: [1.0, 1.0, 1.0],
+    proportionScale: meshScale,
     headScale: body.headScale,
     bodyProfileId: body.id,
     bodyPresentation: presentation,
@@ -446,6 +452,8 @@ export function buildTitanEmployeeProfile(empNumber: number, roleName?: string):
     showHeadwear: false,
     preserveNativeTextures: false,
     accessory,
+    clothingFit,
+    facialStructure: body.facialStructure,
     availableActions: [
       "move_to",
       "look_at",

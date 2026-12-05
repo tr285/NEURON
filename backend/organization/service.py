@@ -661,17 +661,17 @@ class OrganizationService:
                 conn.execute(
                     """
                     UPDATE world_agents
-                    SET current_location_id = 'collaboration_center',
-                        state = 'Collaborating',
+                    SET current_location_id = home_location_id,
+                        state = 'Idle',
                         status_message = ?,
                         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                     WHERE id = ?;
                     """,
-                    (f"In meeting: {title}", emp_rows[pid]["world_agent_id"]),
+                    (f"Completed meeting: {title}", emp_rows[pid]["world_agent_id"]),
                 )
                 conn.execute(
-                    "UPDATE org_employees SET availability = 'in_meeting', current_activity = ? WHERE id = ?;",
-                    (f"Meeting: {title}", pid),
+                    "UPDATE org_employees SET availability = 'available', current_activity = ? WHERE id = ?;",
+                    (f"Completed meeting: {title}", pid),
                 )
             for speaker_id, msg_type, content in turns:
                 conn.execute(

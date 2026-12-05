@@ -118,16 +118,14 @@ class CognitiveIntelligenceEngine:
             target_fids = list(file_scores.keys())[:limit]
             if target_fids:
                 placeholders = ",".join("?" for _ in target_fids)
-                imp_rows = conn.execute(
-                    f"""
+                query = f"""
                     SELECT DISTINCT module_name
                     FROM file_imports
                     WHERE file_id IN ({placeholders})
                     ORDER BY module_name ASC
                     LIMIT 30;
-                    """,
-                    tuple(target_fids),
-                ).fetchall()
+                    """
+                imp_rows = conn.execute(query, tuple(target_fids)).fetchall()
                 deps = [r["module_name"] for r in imp_rows]
 
         ranked_files = [

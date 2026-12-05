@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 
 def test_phase12_fullstack_feature_migration_debug_and_review(
-    client: TestClient, tmp_path: Path
+    online_client: TestClient, tmp_path: Path
 ) -> None:
     repo = tmp_path / "fullstack_app"
     repo.mkdir()
@@ -48,7 +48,7 @@ def test_phase12_fullstack_feature_migration_debug_and_review(
     subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
     subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
 
-    proj_resp = client.post(
+    proj_resp = online_client.post(
         "/api/v1/projects",
         json={"name": "FullStackNotes", "root_path": str(repo)},
     )
@@ -56,7 +56,7 @@ def test_phase12_fullstack_feature_migration_debug_and_review(
     pid = proj_resp.json()["id"]
 
     # 1. Feature Planning & Migration Analysis endpoints
-    plan_resp = client.post(
+    plan_resp = online_client.post(
         f"/api/v1/coding/projects/{pid}/plan",
         json={"prompt": "Add tags table migration, API endpoint /tags, and React UI view"},
     )
@@ -66,7 +66,7 @@ def test_phase12_fullstack_feature_migration_debug_and_review(
     assert len(fplan["api_changes"]) >= 1
     assert len(fplan["frontend_changes"]) >= 1
 
-    mig_resp = client.get(f"/api/v1/coding/projects/{pid}/migrations/analyze")
+    mig_resp = online_client.get(f"/api/v1/coding/projects/{pid}/migrations/analyze")
     assert mig_resp.status_code == 200
     assert mig_resp.json()["syntax_valid"] is True
     assert "notes" in mig_resp.json()["existing_tables"]
@@ -154,15 +154,15 @@ def test_phase12_fullstack_feature_migration_debug_and_review(
             },
         )
 
-    reg = client.app.state.online_registry
+    reg = online_client.app.state.online_registry
     reg._http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     reg._adapters.clear()
-    client.post("/api/v1/models/providers/openrouter/key", json={"api_key": "or_mock_key"})
+    online_client.post("/api/v1/models/providers/openrouter/key", json={"api_key": "or_mock_key"})
     for p in reg.list_providers():
         if p["name"] != "openrouter":
             reg.set_provider_enabled(p["name"], False)
 
-    task_resp = client.post(
+    task_resp = online_client.post(
         "/api/v1/coding/tasks",
         json={
             "project_id": pid,
@@ -179,7 +179,7 @@ def test_phase12_fullstack_feature_migration_debug_and_review(
     assert task["plan"]["migration_analysis"]["requires_explicit_approval"] is False
 
     # 3. Approve & execute -> ECHO recovers failing test -> SAGE + AEGIS approve
-    done = client.post(
+    done = online_client.post(
         f"/api/v1/coding/tasks/{task['id']}/approve",
         json={"user_approved": True},
     )
@@ -190,11 +190,11 @@ def test_phase12_fullstack_feature_migration_debug_and_review(
     assert len(done_data["verification"]["debug_history"]) == 1
     assert done_data["verification"]["debug_history"][0]["resolved"] is True
 
-    review_resp = client.get(f"/api/v1/coding/tasks/{task['id']}/review")
+    review_resp = online_client.get(f"/api/v1/coding/tasks/{task['id']}/review")
     assert review_resp.status_code == 200
     assert review_resp.json()["code_review"]["approved"] is True
 
     # 4. Rollback restores clean state
-    rb = client.post(f"/api/v1/coding/tasks/{task['id']}/rollback")
+    rb = online_client.post(f"/api/v1/coding/tasks/{task['id']}/rollback")
     assert rb.status_code == 200
     assert not (repo / "002_tags.sql").exists()

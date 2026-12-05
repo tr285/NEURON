@@ -301,7 +301,9 @@ export function LivingWorldPage() {
 
   const hqWorldAgents = useMemo<WorldAgent[]>(() => {
     if (!hqMode || floorEmployees.length === 0) return [];
-    const locIds = (world?.locations ?? []).map((l) => l.id);
+    const locIds = (world?.locations ?? [])
+      .filter((l) => l.id !== "neural_core")
+      .map((l) => l.id);
     return floorEmployees.map((emp, idx) => {
       const mappedState =
         emp.is_paused === 1

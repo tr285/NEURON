@@ -36,7 +36,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' blob: http://127.0.0.1:8765 http://localhost:8765 ws://127.0.0.1:8765 ws://127.0.0.1:1421; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: http://127.0.0.1:8765 http://localhost:8765 ws://127.0.0.1:8765 ws://127.0.0.1:1421; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:"
     }
   },
   "bundle": {

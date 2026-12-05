@@ -215,24 +215,24 @@ def test_execution_engine_security_and_tests(phase10_db: DatabaseManager, sample
 
 
 def test_end_to_end_api_and_coding_workflow(
-    client: TestClient, sample_workspace: Path
+    online_client: TestClient, sample_workspace: Path
 ) -> None:
     # 1. Register project & index via Phase 10 API
-    proj_resp = client.post(
+    proj_resp = online_client.post(
         "/api/v1/projects",
         json={"name": "DemoRepo", "root_path": str(sample_workspace)},
     )
     assert proj_resp.status_code == 201
     project_id = proj_resp.json()["id"]
 
-    idx_resp = client.post("/api/v1/coding/projects/index", json={"project_id": project_id})
+    idx_resp = online_client.post("/api/v1/coding/projects/index", json={"project_id": project_id})
     assert idx_resp.status_code == 200
     repo_map = idx_resp.json()["repository_map"]
     assert "FastAPI" in repo_map["frameworks"]
     assert repo_map["excluded_sensitive_count"] >= 1
 
     # Verify secret exclusion in dynamic context
-    ctx = client.app.state.repo_intelligence.build_dynamic_context(
+    ctx = online_client.app.state.repo_intelligence.build_dynamic_context(
         project_id=project_id,
         query="API_KEY secret_holder app ping",
         target_files=["secret_holder.py", "app.py"],
@@ -279,27 +279,27 @@ def test_end_to_end_api_and_coding_workflow(
             },
         )
 
-    reg = client.app.state.online_registry
+    reg = online_client.app.state.online_registry
     reg._http_client = httpx.AsyncClient(transport=httpx.MockTransport(mock_handler))
     reg._adapters.clear()
 
-    key_resp = client.post(
+    key_resp = online_client.post(
         "/api/v1/models/providers/groq/key",
         json={"api_key": "gsk_mocked_key"},
     )
     assert key_resp.status_code == 200
     assert key_resp.json()["has_api_key"] is True
 
-    test_prov = client.post("/api/v1/models/providers/test", json={"provider_name": "groq"})
+    test_prov = online_client.post("/api/v1/models/providers/test", json={"provider_name": "groq"})
     assert test_prov.status_code == 200
     assert test_prov.json()["healthy"] is True
 
-    avail = client.get("/api/v1/models/available")
+    avail = online_client.get("/api/v1/models/available")
     assert avail.status_code == 200
     assert len(avail.json()) >= 1
 
     # 3. Create coding task in controlled mode -> awaiting_approval
-    task_resp = client.post(
+    task_resp = online_client.post(
         "/api/v1/coding/tasks",
         json={
             "project_id": project_id,
@@ -315,12 +315,12 @@ def test_end_to_end_api_and_coding_workflow(
     task_id = task["id"]
 
     # 4. Inspect diff & logs
-    diff_resp = client.get(f"/api/v1/coding/tasks/{task_id}/diff")
+    diff_resp = online_client.get(f"/api/v1/coding/tasks/{task_id}/diff")
     assert diff_resp.status_code == 200
     assert len(diff_resp.json()["planned_previews"]) == 1
 
     # 5. Approve & execute -> verified completed
-    approve_resp = client.post(
+    approve_resp = online_client.post(
         f"/api/v1/coding/tasks/{task_id}/approve",
         json={"user_approved": True},
     )
@@ -331,7 +331,7 @@ def test_end_to_end_api_and_coding_workflow(
     assert "def greet(" in (sample_workspace / "app.py").read_text(encoding="utf-8")
 
     # 6. Rollback
-    rb_resp = client.post(f"/api/v1/coding/tasks/{task_id}/rollback")
+    rb_resp = online_client.post(f"/api/v1/coding/tasks/{task_id}/rollback")
     assert rb_resp.status_code == 200
     assert "app.py" in rb_resp.json()["reverted_files"]
     assert "def greet(" not in (sample_workspace / "app.py").read_text(encoding="utf-8")

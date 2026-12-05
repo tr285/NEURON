@@ -166,7 +166,7 @@ export function WorldCameraRig({
       targetVec.current.set(vp.x, vp.y + 1.62, vp.z);
       lookVec.current.set(vp.x + fx * 6.0, vp.y + 1.55, vp.z + fz * 6.0);
     } else if (mode === "overview") {
-      targetVec.current.set(0, 11.4 * dScale, 24.5 * dScale);
+      targetVec.current.set(0, 7.2 * dScale, 17.5 * dScale);
       lookVec.current.set(0, 1.2, 1.5);
     } else if (mode === "top_down") {
       targetVec.current.set(0, 13.4 * dScale, 6.0 * dScale);

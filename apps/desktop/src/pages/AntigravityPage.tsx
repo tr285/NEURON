@@ -297,7 +297,7 @@ export function AntigravityPage() {
               >
                 <span className="font-mono text-zinc-200">{p.name}</span>
                 <span className="font-mono text-zinc-400">
-                  {p.enabled ? "enabled" : "disabled"} • {p.has_key ? "key stored" : "no key"}
+                  {p.enabled ? "enabled" : "disabled"} • {p.has_api_key ? "key stored" : "no key"}
                 </span>
               </div>
             ))}

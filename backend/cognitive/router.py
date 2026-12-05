@@ -32,8 +32,24 @@ class ModelUnavailableError(RuntimeError):
 class ModelRouter:
     """Selects free, healthy online models by task complexity with automatic fallback."""
 
-    def __init__(self, registry: OnlineModelRegistry) -> None:
+    def __init__(self, registry: OnlineModelRegistry, offline_mode: bool | None = False) -> None:
         self.registry = registry
+        self._offline_mode_override = offline_mode
+
+    def is_offline_mode(self) -> bool:
+        """Check whether offline-first mode is active (override or persisted application_settings)."""
+        if self._offline_mode_override is not None:
+            return self._offline_mode_override
+        try:
+            with self.registry.db_manager.connection() as conn:
+                row = conn.execute(
+                    "SELECT value FROM application_settings WHERE key = 'offline_mode';"
+                ).fetchone()
+                if row is not None:
+                    return str(row["value"]).strip().lower() in ("true", "1", "yes")
+        except Exception:
+            pass
+        return False
 
     def classify_complexity(self, prompt: str, explicit: TaskComplexity | None = None) -> TaskComplexity:
         if explicit in ("simple", "complex"):
@@ -67,6 +83,12 @@ class ModelRouter:
         require_structured: bool = False,
     ) -> RoutingDecision:
         resolved_complexity = self.classify_complexity(prompt, explicit=complexity)
+        if self.is_offline_mode():
+            return RoutingDecision(
+                complexity=resolved_complexity,
+                candidates=[],
+                reason="Offline mode is enabled (offline_mode=True). Enable online inference opt-in to use free cloud models.",
+            )
         required_tokens = estimate_tokens(prompt)
         if messages:
             required_tokens = sum(estimate_tokens(m.get("content", "")) for m in messages)

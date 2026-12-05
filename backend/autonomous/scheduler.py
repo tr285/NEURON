@@ -164,7 +164,7 @@ class IntelligentScheduler:
         if self._is_cancelled(job_id):
             return
 
-        cpu_now = psutil.cpu_percent(interval=None)
+        cpu_now = psutil.cpu_percent(interval=0.1)
         if cpu_now > self.cpu_threshold_percent:
             with self.db_manager.transaction() as conn:
                 conn.execute(

@@ -29,7 +29,7 @@ import {
   type HairStyleVariant,
 } from "./characterProfiles";
 import { resolveCharacterProfile } from "./characterCatalog120";
-import { BODY_PROFILES, applyBodyProfileToSkeleton } from "./bodyProfiles";
+import { BODY_PROFILES, applyBodyProfileToSkeleton, type ClothingFitAdjustment } from "./bodyProfiles";
 import { getFabricPbrTextures } from "./pbrTextures";
 import { findWorldPath, type Point2D, type WorldNavGrid } from "./worldNavigation";
 
@@ -185,6 +185,16 @@ function attachDistinctiveAccessories(
   const leftForeArm = findRigBone(cloned, "LeftForeArm");
   const rightForeArm = findRigBone(cloned, "RightForeArm");
 
+  // Get clothing fit adjustments from body profile (with fallback defaults)
+  const clothingFit: ClothingFitAdjustment = profile.clothingFit ?? {
+    shoulderOffset: [0, 0, 0],
+    torsoWidth: 1.0,
+    waistSuppression: 1.0,
+    hemLength: 0,
+    sleeveLength: 0,
+    collarHeight: 1.0,
+  };
+
   if (head && profile.headScale) {
     head.scale.set(...profile.headScale);
   }
@@ -229,54 +239,61 @@ function attachDistinctiveAccessories(
     });
     ownedMats.push(silMat, tieMat);
 
+    // Apply clothing fit adjustments
+    const torsoW = clothingFit.torsoWidth;
+    const waistSup = clothingFit.waistSuppression;
+    const hemAdj = clothingFit.hemLength;
+    const collarAdj = clothingFit.collarHeight;
+    const shoulderOff = clothingFit.shoulderOffset;
+
     if (profile.clothingSilhouette === "executive_suit" || profile.clothingSilhouette === "blazer") {
-      const lapelGeom = new THREE.BoxGeometry(0.042, 0.19, 0.018);
+      const lapelGeom = new THREE.BoxGeometry(0.042 * torsoW, 0.19 * collarAdj, 0.018);
       ownedGeoms.push(lapelGeom);
       const lLapel = new THREE.Mesh(lapelGeom, silMat);
-      lLapel.position.set(-0.055, 0.08, 0.115);
+      lLapel.position.set(-0.055 * torsoW + shoulderOff[0], 0.08 * collarAdj + shoulderOff[1], 0.115 + shoulderOff[2]);
       lLapel.rotation.set(0.08, 0, -0.18);
       const rLapel = new THREE.Mesh(lapelGeom, silMat);
-      rLapel.position.set(0.055, 0.08, 0.115);
+      rLapel.position.set(0.055 * torsoW + shoulderOff[0], 0.08 * collarAdj + shoulderOff[1], 0.115 + shoulderOff[2]);
       rLapel.rotation.set(0.08, 0, 0.18);
       spine2.add(lLapel, rLapel);
 
       if (profile.clothingSilhouette === "executive_suit") {
-        const tieGeom = new THREE.BoxGeometry(0.026, 0.18, 0.012);
+        const tieGeom = new THREE.BoxGeometry(0.026, 0.18 * collarAdj, 0.012);
         ownedGeoms.push(tieGeom);
         const tie = new THREE.Mesh(tieGeom, tieMat);
-        tie.position.set(0, 0.065, 0.118);
+        tie.position.set(0, 0.065 * collarAdj, 0.118);
         spine2.add(tie);
       }
     } else if (profile.clothingSilhouette === "lab_coat") {
-      const coatGeom = new THREE.BoxGeometry(0.055, 0.24, 0.022);
+      const coatGeom = new THREE.BoxGeometry(0.055 * torsoW, 0.24 * (1 + hemAdj), 0.022 * waistSup);
       ownedGeoms.push(coatGeom);
       const lCoat = new THREE.Mesh(coatGeom, silMat);
-      lCoat.position.set(-0.072, 0.04, 0.118);
+      lCoat.position.set(-0.072 * torsoW, 0.04, 0.118);
       const rCoat = new THREE.Mesh(coatGeom, silMat);
-      rCoat.position.set(0.072, 0.04, 0.118);
+      rCoat.position.set(0.072 * torsoW, 0.04, 0.118);
       spine2.add(lCoat, rCoat);
     } else if (profile.clothingSilhouette === "ops_vest") {
       if (profile.bodyPresentation === "masculine") {
-        const vestGeom = new THREE.BoxGeometry(0.22, 0.2, 0.19);
+        const vestGeom = new THREE.BoxGeometry(0.22 * torsoW, 0.2, 0.19 * waistSup);
         ownedGeoms.push(vestGeom);
         const vest = new THREE.Mesh(vestGeom, silMat);
         vest.position.set(0, 0.05, 0.01);
         spine2.add(vest);
       } else {
         // Fitted tactical collar + shoulder straps that preserve waist/hip silhouette
-        const strapGeom = new THREE.BoxGeometry(0.035, 0.17, 0.016);
+        const strapGeom = new THREE.BoxGeometry(0.035 * torsoW, 0.17 * collarAdj, 0.016);
         ownedGeoms.push(strapGeom);
         const lStrap = new THREE.Mesh(strapGeom, tieMat);
-        lStrap.position.set(-0.06, 0.07, 0.105);
+        lStrap.position.set(-0.06 * torsoW + shoulderOff[0], 0.07 * collarAdj + shoulderOff[1], 0.105 + shoulderOff[2]);
         const rStrap = new THREE.Mesh(strapGeom, tieMat);
-        rStrap.position.set(0.06, 0.07, 0.105);
+        rStrap.position.set(0.06 * torsoW + shoulderOff[0], 0.07 * collarAdj + shoulderOff[1], 0.105 + shoulderOff[2]);
         spine2.add(lStrap, rStrap);
       }
     } else if (profile.clothingSilhouette === "cardigan") {
-      const scarfGeom = new THREE.TorusGeometry(0.095, 0.022, 8, 18);
+      const scarfGeom = new THREE.TorusGeometry(0.095 * torsoW, 0.022 * collarAdj, 8, 18);
       ownedGeoms.push(scarfGeom);
       const scarf = new THREE.Mesh(scarfGeom, tieMat);
-      scarf.position.set(0, 0.17, 0.02);
+      scarf.position.set(0, 0.17 * collarAdj, 0.02);
       scarf.rotation.set(Math.PI * 0.45, 0, 0);
       spine2.add(scarf);
     }

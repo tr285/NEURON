@@ -24,10 +24,13 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.sqlite
+data/owner_setup_token.txt
+data/.run/
 logs/
 *.log
 
 # Environment & Secrets
 .env
 .env.local
+.agents/*.bak*
 .DS_Store

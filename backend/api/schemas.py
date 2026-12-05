@@ -301,8 +301,15 @@ class WorldTaskCreateRequest(BaseModel):
 
 class WorldSettingsUpdateRequest(BaseModel):
     simulation_speed: float | None = Field(default=None, ge=0.25, le=3.0)
-    quality_preset: Literal["low", "balanced", "high"] | None = None
+    quality_preset: Literal["low", "balanced", "medium", "high", "cinematic"] | None = None
     effects_enabled: bool | None = None
+
+
+class WorldAgentCommandRequest(BaseModel):
+    action: Literal["move", "return_home", "interact", "assign_task"]
+    location_id: str | None = None
+    objective: str | None = Field(default=None, max_length=2000)
+    project_id: str | None = None
 
 
 class CNNInspectRequest(BaseModel):

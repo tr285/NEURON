@@ -1,7 +1,34 @@
-import { useEffect, useState } from "react";
-import { Layers, Upload } from "lucide-react";
-import { inspectCnnPipeline } from "../lib/api";
-import type { CNNInspectResult } from "../lib/types";
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  KeyRound,
+  Layers,
+  Lock,
+  Plug,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  deleteProviderKey,
+  fetchAvailableModels,
+  fetchModelSettings,
+  fetchOnlineProviders,
+  inspectCnnPipeline,
+  runFreeModelInference,
+  saveProviderKey,
+  testOnlineProvider,
+  toggleOnlineProvider,
+  updateModelSettings,
+  type ModelLabSettings,
+} from "../lib/api";
+import type {
+  CNNInspectResult,
+  OnlineModelCapability,
+  OnlineProviderInfo,
+} from "../lib/types";
 
 function MatrixHeatmap({ grid, title }: { grid: number[][]; title: string }) {
   const flat = grid.flat();
@@ -36,11 +63,163 @@ export function NeuralModelLabPage() {
   const [selectedLayer, setSelectedLayer] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
+  // Phase 12B: OpenRouter & Free-Model Inference state (never stores secrets in browser storage)
+  const [providers, setProviders] = useState<OnlineProviderInfo[]>([]);
+  const [freeModels, setFreeModels] = useState<OnlineModelCapability[]>([]);
+  const [modelSettings, setModelSettings] = useState<ModelLabSettings | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [providerMsg, setProviderMsg] = useState<string | null>(null);
+  const [providerErr, setProviderErr] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{
+    healthy: boolean;
+    latency_ms?: number;
+    reason?: string;
+    discovered_models?: number;
+  } | null>(null);
+  const [busyProvider, setBusyProvider] = useState(false);
+  const [promptInput, setPromptInput] = useState("Reply with one short sentence confirming NEURON free-model inference works.");
+  const [inferResult, setInferResult] = useState<{
+    model: string;
+    text: string;
+    latency_ms: number;
+    cost_usd: number;
+  } | null>(null);
+
+  const loadProviders = useCallback(async () => {
+    try {
+      const [provs, mods, cfg] = await Promise.all([
+        fetchOnlineProviders(),
+        fetchAvailableModels(),
+        fetchModelSettings(),
+      ]);
+      setProviders(provs);
+      setFreeModels(mods.filter((m) => m.provider_name === "openrouter" && m.is_free_tier));
+      setModelSettings(cfg);
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Failed to load provider status");
+    }
+  }, []);
+
   useEffect(() => {
     void inspectCnnPipeline()
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load CNN Lab"));
-  }, []);
+    void loadProviders();
+  }, [loadProviders]);
+
+  const openrouter = providers.find((p) => p.name === "openrouter");
+
+  const handleSaveKey = async () => {
+    if (!apiKeyInput.trim()) return;
+    setBusyProvider(true);
+    setProviderErr(null);
+    setProviderMsg(null);
+    try {
+      await saveProviderKey("openrouter", apiKeyInput.trim());
+      setApiKeyInput(""); // Clear input immediately; never retain secret in UI state
+      setProviderMsg("OpenRouter API key saved securely to macOS Keychain.");
+      await loadProviders();
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Failed to save Keychain credential");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
+
+  const handleRemoveKey = async () => {
+    setBusyProvider(true);
+    setProviderErr(null);
+    setProviderMsg(null);
+    setTestResult(null);
+    try {
+      await deleteProviderKey("openrouter");
+      setProviderMsg("OpenRouter credential removed from macOS Keychain and provider disabled.");
+      await loadProviders();
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Failed to remove Keychain credential");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
+
+  const handleToggleProvider = async () => {
+    if (!openrouter) return;
+    setBusyProvider(true);
+    setProviderErr(null);
+    try {
+      await toggleOnlineProvider("openrouter", !openrouter.enabled);
+      await loadProviders();
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Failed to toggle OpenRouter");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
+
+  const handleToggleOffline = async () => {
+    if (!modelSettings) return;
+    setBusyProvider(true);
+    setProviderErr(null);
+    try {
+      const updated = await updateModelSettings({ offline_mode: !modelSettings.offline_mode });
+      setModelSettings(updated);
+      setProviderMsg(
+        updated.offline_mode
+          ? "Offline Mode ON: all online cloud inference blocked."
+          : "Online Opt-In Active: only verified ':free' models allowed."
+      );
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Failed to update offline mode");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
+
+  const handleSelectModel = async (modelId: string) => {
+    setBusyProvider(true);
+    setProviderErr(null);
+    try {
+      const updated = await updateModelSettings({ selected_openrouter_model: modelId });
+      setModelSettings(updated);
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Model selection rejected");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setBusyProvider(true);
+    setProviderErr(null);
+    setTestResult(null);
+    try {
+      const res = await testOnlineProvider("openrouter");
+      setTestResult(res);
+      await loadProviders();
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "OpenRouter connection test failed");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
+
+  const handleRunInference = async () => {
+    setBusyProvider(true);
+    setProviderErr(null);
+    setInferResult(null);
+    try {
+      const res = await runFreeModelInference({
+        prompt: promptInput,
+        provider_name: "openrouter",
+        model_id: modelSettings?.selected_openrouter_model,
+      });
+      setInferResult(res);
+    } catch (err) {
+      setProviderErr(err instanceof Error ? err.message : "Free-model inference failed");
+    } finally {
+      setBusyProvider(false);
+    }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -155,6 +334,191 @@ export function NeuralModelLabPage() {
           </div>
         </>
       )}
+
+      {/* Phase 12B: OpenRouter Free-Model Inference & Keychain Security */}
+      <div className="rounded-xl border border-zinc-800/80 bg-obsidian-900/70 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+              <KeyRound className="h-4 w-4 text-emerald-400" />
+              OpenRouter Cloud Inference (Free-Model-Only & macOS Keychain)
+            </h2>
+            <p className="text-[11px] text-zinc-400">
+              Offline-first by default. Keys are stored only in macOS Keychain and never returned to the browser. Only verified <code>:free</code> models are permitted; quotas and availability may change by provider.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busyProvider || !modelSettings}
+              onClick={() => void handleToggleOffline()}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                modelSettings?.offline_mode ?? true
+                  ? "border border-amber-500/40 bg-amber-500/10 text-amber-200"
+                  : "border border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5" />
+              {modelSettings?.offline_mode ?? true ? "Offline Mode: ON" : "Online Opt-In: ON"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadProviders()}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-obsidian-950 px-2.5 py-1.5 text-xs text-zinc-300"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {providerErr && (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {providerErr}
+          </div>
+        )}
+        {providerMsg && (
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+            {providerMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Credential & Connection */}
+          <div className="space-y-3 rounded-lg border border-zinc-800 bg-obsidian-950 p-3.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-zinc-200">Keychain Credential Status</span>
+              <span
+                className={`rounded px-2 py-0.5 font-mono text-[10px] ${
+                  openrouter?.has_api_key
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-zinc-800 text-zinc-400"
+                }`}
+              >
+                {openrouter?.has_api_key ? "Configured" : "Not Configured"}
+              </span>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="password"
+                autoComplete="off"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="Enter OpenRouter API key (stored in macOS Keychain)"
+                className="flex-1 rounded-lg border border-zinc-800 bg-obsidian-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500"
+              />
+              <button
+                type="button"
+                disabled={busyProvider || apiKeyInput.trim().length < 4}
+                onClick={() => void handleSaveKey()}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                Save Key
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busyProvider || !openrouter}
+                onClick={() => void handleToggleProvider()}
+                className="rounded-lg border border-zinc-800 bg-obsidian-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-700"
+              >
+                {openrouter?.enabled ? "Disable OpenRouter" : "Enable OpenRouter"}
+              </button>
+              <button
+                type="button"
+                disabled={busyProvider}
+                onClick={() => void handleTestConnection()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                <Plug className="h-3.5 w-3.5" />
+                Test Connection
+              </button>
+              {openrouter?.has_api_key && (
+                <button
+                  type="button"
+                  disabled={busyProvider}
+                  onClick={() => void handleRemoveKey()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/10"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Remove Key
+                </button>
+              )}
+            </div>
+
+            {testResult && (
+              <div className="flex items-start gap-2 rounded border border-zinc-800 bg-obsidian-900 p-2.5 text-[11px]">
+                {testResult.healthy ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <ShieldAlert className="mt-0.5 h-3.5 w-3.5 text-rose-400" />
+                )}
+                <div className="text-zinc-300">
+                  <div>
+                    Status: <strong>{testResult.healthy ? "Connected" : "Failed"}</strong>
+                    {testResult.latency_ms !== undefined ? ` (${testResult.latency_ms} ms)` : ""}
+                  </div>
+                  {testResult.discovered_models !== undefined && (
+                    <div className="text-zinc-400">Free models discovered: {testResult.discovered_models}</div>
+                  )}
+                  {testResult.reason && <div className="text-rose-300">{testResult.reason}</div>}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Free Model Selection & Prompt Test */}
+          <div className="space-y-3 rounded-lg border border-zinc-800 bg-obsidian-950 p-3.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-zinc-200">
+                Allowed Free Models ({freeModels.length})
+              </span>
+              <span className="font-mono text-[10px] text-emerald-300">allow_paid = false</span>
+            </div>
+
+            <select
+              value={modelSettings?.selected_openrouter_model ?? "openrouter/free"}
+              onChange={(e) => void handleSelectModel(e.target.value)}
+              className="w-full rounded-lg border border-zinc-800 bg-obsidian-900 px-3 py-1.5 text-xs text-zinc-100"
+            >
+              {freeModels.map((m) => (
+                <option key={m.model_id} value={m.model_id}>
+                  {m.display_name} ({m.model_id})
+                </option>
+              ))}
+              {freeModels.length === 0 && <option value="openrouter/free">openrouter/free</option>}
+            </select>
+
+            <textarea
+              rows={2}
+              value={promptInput}
+              onChange={(e) => setPromptInput(e.target.value)}
+              className="w-full rounded-lg border border-zinc-800 bg-obsidian-900 p-2 text-xs text-zinc-100"
+            />
+
+            <button
+              type="button"
+              disabled={busyProvider || (modelSettings?.offline_mode ?? true)}
+              onClick={() => void handleRunInference()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-cyan-500 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Run Free-Model Inference
+            </button>
+
+            {inferResult && (
+              <div className="rounded border border-zinc-800 bg-obsidian-900 p-2.5 text-[11px] space-y-1">
+                <div className="font-mono text-emerald-300">
+                  {inferResult.model} • {inferResult.latency_ms} ms • ${inferResult.cost_usd.toFixed(2)}
+                </div>
+                <div className="text-zinc-200">{inferResult.text}</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

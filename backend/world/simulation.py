@@ -230,7 +230,11 @@ class WorldSimulationEngine:
     ) -> dict[str, Any]:
         curr = self.get_settings()
         spd = simulation_speed if simulation_speed is not None else curr["simulation_speed"]
-        qual = quality_preset if quality_preset in {"low", "balanced", "high"} else curr["quality_preset"]
+        qual = (
+            quality_preset
+            if quality_preset in {"low", "balanced", "medium", "high", "cinematic"}
+            else curr["quality_preset"]
+        )
         eff = (1 if effects_enabled else 0) if effects_enabled is not None else curr["effects_enabled"]
         with self.db_manager.transaction() as conn:
             conn.execute(
@@ -562,3 +566,149 @@ class WorldSimulationEngine:
             "total_tasks": int(tasks_total),
             "total_messages": int(msgs_total),
         }
+
+    def pause_agent(self, agent_id: str) -> dict[str, Any]:
+        self.permission_manager.check_and_audit(
+            "world_agent_pause",
+            PermissionLevel.LEVEL_1_READ_ONLY,
+            details={"agent_id": agent_id},
+        )
+        ag = self.get_agent(agent_id)
+        with self.db_manager.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE world_agents
+                SET is_paused = 1, state = 'Waiting', status_message = 'Agent paused by user',
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = ?;
+                """,
+                (ag["id"],),
+            )
+        self._emit_world_event("agent_paused", f"{ag['name']} paused by user", agent_id=ag["id"])
+        return self.get_agent(ag["id"])
+
+    def resume_agent(self, agent_id: str) -> dict[str, Any]:
+        self.permission_manager.check_and_audit(
+            "world_agent_resume",
+            PermissionLevel.LEVEL_1_READ_ONLY,
+            details={"agent_id": agent_id},
+        )
+        ag = self.get_agent(agent_id)
+        with self.db_manager.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE world_agents
+                SET is_paused = 0, state = 'Idle', status_message = 'Standing by',
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = ?;
+                """,
+                (ag["id"],),
+            )
+        self._emit_world_event("agent_resumed", f"{ag['name']} resumed", agent_id=ag["id"])
+        return self.get_agent(ag["id"])
+
+    def command_agent(
+        self,
+        agent_id: str,
+        *,
+        action: str,
+        location_id: str | None = None,
+        objective: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        self.permission_manager.check_and_audit(
+            "world_agent_command",
+            PermissionLevel.LEVEL_1_READ_ONLY,
+            project_id=project_id,
+            details={"agent_id": agent_id, "action": action, "location_id": location_id},
+        )
+        sim_settings = self.get_settings()
+        if sim_settings["is_paused"]:
+            raise NeuronError("Simulation is paused. Resume before commanding agents.", code="SIMULATION_PAUSED", status_code=409)
+
+        ag = self.get_agent(agent_id)
+        if ag.get("is_paused"):
+            raise NeuronError(f"Agent '{ag['name']}' is paused. Resume agent first.", code="AGENT_PAUSED", status_code=409)
+
+        if action == "move":
+            if not location_id:
+                raise NeuronError("location_id is required for 'move' command.", code="VALIDATION_ERROR", status_code=422)
+            with self.db_manager.connection() as conn:
+                loc = conn.execute("SELECT id, name FROM world_locations WHERE id = ?;", (location_id,)).fetchone()
+            if not loc:
+                raise ResourceNotFoundError(f"Location '{location_id}' not found.")
+            self._update_agent(ag["id"], "Idle", location_id, f"Moved to {loc['name']}", project_id=project_id)
+            self._emit_world_event("agent_moved", f"{ag['name']} moved to {loc['name']}", agent_id=ag["id"], project_id=project_id)
+            return self.get_agent(ag["id"])
+
+        if action == "return_home":
+            self._update_agent(ag["id"], "Idle", ag["home_location_id"], "Standing by at workstation")
+            self._emit_world_event("agent_returned", f"{ag['name']} returned to home workstation", agent_id=ag["id"])
+            return self.get_agent(ag["id"])
+
+        if action == "interact":
+            target_loc = location_id or ag["current_location_id"]
+            with self.db_manager.connection() as conn:
+                loc = conn.execute("SELECT id, name FROM world_locations WHERE id = ?;", (target_loc,)).fetchone()
+            if not loc:
+                raise ResourceNotFoundError(f"Location '{target_loc}' not found.")
+            next_state = "Reviewing" if ag["name"] == "AEGIS" else "Working"
+            self._update_agent(ag["id"], next_state, target_loc, f"Interacting at {loc['name']}", project_id=project_id)
+            self._emit_world_event("agent_interacted", f"{ag['name']} inspected {loc['name']}", agent_id=ag["id"], project_id=project_id)
+            return self.get_agent(ag["id"])
+
+        if action == "assign_task":
+            clean_obj = (objective or "").strip()
+            if not clean_obj:
+                raise NeuronError("objective is required for 'assign_task' command.", code="VALIDATION_ERROR", status_code=422)
+            if project_id:
+                self.project_manager.get_project(project_id)
+            task_id = str(uuid.uuid4())
+            conv_id = str(uuid.uuid4())
+            with self.db_manager.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO world_tasks (id, project_id, objective, status, progress) VALUES (?, ?, ?, 'running', 15);",
+                    (task_id, project_id, clean_obj),
+                )
+                conn.execute(
+                    "INSERT INTO world_conversations (id, task_id, project_id, title, conversation_type) VALUES (?, ?, ?, ?, 'direct');",
+                    (conv_id, task_id, project_id, f"{ag['name']}: {clean_obj[:60]}"),
+                )
+            try:
+                if ag["name"] == "ATLAS":
+                    self._update_agent(ag["id"], "Researching", "research_district", f"Searching: {clean_obj[:48]}", task_id, clean_obj, project_id)
+                    hits = self.indexing_pipeline.search_files(clean_obj, project_id=project_id, limit=6)
+                    summary = f"ATLAS found {len(hits)} indexed file(s)."
+                elif ag["name"] == "SAGE":
+                    self._update_agent(ag["id"], "Researching", "memory_library", f"Querying memories: {clean_obj[:40]}", task_id, clean_obj, project_id)
+                    mems = self.retrieval_engine.search_memory(clean_obj, project_id=project_id, limit=5)
+                    summary = f"SAGE retrieved {len(mems)} memory record(s)."
+                elif ag["name"] == "AEGIS":
+                    self._update_agent(ag["id"], "Reviewing", "report_center", f"Security audit: {clean_obj[:44]}", task_id, clean_obj, project_id)
+                    ctx = self.cognitive_engine.prepare_task_context(clean_obj, project_id=project_id, context_budget=1500)
+                    summary = f"AEGIS verified {len(ctx.get('source_references', []))} reference(s)."
+                else:
+                    self._update_agent(ag["id"], "Working", ag["home_location_id"], f"Executing: {clean_obj[:44]}", task_id, clean_obj, project_id)
+                    ctx = self.cognitive_engine.prepare_task_context(clean_obj, project_id=project_id, context_budget=2000)
+                    summary = f"{ag['name']} analyzed {len(ctx.get('relevant_files', []))} files (~{ctx.get('estimated_token_count', 0)} tokens)."
+
+                self._post_message(conv_id, task_id, ag["id"], None, summary, message_type="task_result")
+                with self.db_manager.transaction() as conn:
+                    conn.execute(
+                        "UPDATE world_tasks SET status = 'completed', progress = 100, result_summary = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?;",
+                        (summary, task_id),
+                    )
+                self._update_agent(ag["id"], "Completed", ag["home_location_id"], summary[:120], task_id, clean_obj, project_id)
+                self._emit_world_event("agent_task_completed", summary, agent_id=ag["id"], task_id=task_id, project_id=project_id)
+                return self.get_agent(ag["id"])
+            except Exception as exc:
+                with self.db_manager.transaction() as conn:
+                    conn.execute(
+                        "UPDATE world_tasks SET status = 'failed', result_summary = ? WHERE id = ?;",
+                        (str(exc), task_id),
+                    )
+                self._update_agent(ag["id"], "Failed", ag["home_location_id"], str(exc)[:120], task_id, clean_obj, project_id)
+                self._emit_world_event("agent_task_failed", str(exc), agent_id=ag["id"], task_id=task_id, project_id=project_id)
+                return self.get_agent(ag["id"])
+
+        raise NeuronError(f"Unsupported agent command '{action}'.", code="VALIDATION_ERROR", status_code=422)

@@ -30,6 +30,7 @@ class MacOSKeychainStore:
         else:
             self._use_system = use_system_keychain
         self._memory_fallback: dict[tuple[str, str], str] = {}
+        self._missing_cache: set[tuple[str, str]] = set()
 
     def _service_name(self, service: str) -> str:
         return f"{self.SERVICE_PREFIX}.{service}"
@@ -38,6 +39,7 @@ class MacOSKeychainStore:
         if not secret:
             raise ValueError("Secret value must not be empty.")
         svc = self._service_name(service)
+        self._missing_cache.discard((svc, account))
         if not self._use_system:
             self._memory_fallback[(svc, account)] = secret
             return
@@ -59,6 +61,7 @@ class MacOSKeychainStore:
                 text=True,
                 timeout=5,
             )
+            self._memory_fallback[(svc, account)] = secret
         except Exception:
             # Fallback to process-local memory store if Keychain is locked/unavailable
             self._memory_fallback[(svc, account)] = secret
@@ -67,7 +70,7 @@ class MacOSKeychainStore:
         svc = self._service_name(service)
         if (svc, account) in self._memory_fallback:
             return self._memory_fallback[(svc, account)]
-        if not self._use_system:
+        if (svc, account) in self._missing_cache or not self._use_system:
             return None
         try:
             proc = subprocess.run(
@@ -86,13 +89,19 @@ class MacOSKeychainStore:
                 timeout=5,
             )
             val = proc.stdout.strip()
-            return val or None
+            if val:
+                self._memory_fallback[(svc, account)] = val
+                return val
+            self._missing_cache.add((svc, account))
+            return None
         except Exception:
+            self._missing_cache.add((svc, account))
             return None
 
     def delete_secret(self, service: str, account: str) -> bool:
         svc = self._service_name(service)
         removed = self._memory_fallback.pop((svc, account), None) is not None
+        self._missing_cache.add((svc, account))
         if not self._use_system:
             return removed
         try:
