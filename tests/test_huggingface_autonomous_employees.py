@@ -158,3 +158,74 @@ def test_autonomous_command_with_huggingface_and_auto_self_learning(tmp_path: Pa
         last_call_kwargs = app.state.model_router.route_and_generate.call_args.kwargs
         system_msg = last_call_kwargs["messages"][0]["content"]
         assert "Verify CSRF + 0o600 Key Storage" in system_msg
+
+
+def test_agent_training_academy_all_120_and_sft_export(tmp_path: Path) -> None:
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "neuron.db",
+        log_path=tmp_path / "data" / "neuron.log",
+        offline_mode=False,
+    )
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        # Mock Hugging Face LLM for single-agent deep training
+        app.state.model_router.route_and_generate = AsyncMock(
+            return_value=InferenceResponse(
+                text=(
+                    "### Root-Cause Engineering Analysis\n"
+                    "1. Isolated race condition in auth middleware.\n"
+                    "2. Verified edge cases, fallback, and rollback plan.\n"
+                    "```python\ndef verify_invariant():\n    return True\n```\n"
+                    "```json\n"
+                    '{"score": 96, "lesson_title": "Isolate Race Conditions", "lesson_content": "Always add concurrency regression tests."}\n'
+                    "```"
+                ),
+                provider_name="huggingface",
+                model_id="Qwen/Qwen2.5-Coder-32B-Instruct",
+                latency_ms=95.0,
+                prompt_tokens=150,
+                completion_tokens=90,
+                is_free_tier=True,
+            )
+        )
+
+        # 1. Train a single employee with LLM benchmark
+        single = client.post(
+            "/api/v1/company/training/employee/titan-emp-011",
+            json={"preferred_provider": "huggingface", "use_llm": True, "apply_playbook": True},
+        )
+        assert single.status_code == 200, single.text
+        sdata = single.json()
+        assert sdata["used_llm"] is True
+        assert sdata["score"] >= 85
+        assert sdata["mastery_tier"] in ("Senior", "Principal", "Frontier")
+        assert sdata["playbook_applied"] is True
+
+        # 2. Train all 120 employees with Frontier Playbooks
+        batch = client.post(
+            "/api/v1/company/training/all",
+            json={"use_llm": False, "apply_playbook": True, "limit": 120},
+        )
+        assert batch.status_code == 200, batch.text
+        bdata = batch.json()
+        assert bdata["trained_count"] == 120
+        assert bdata["avg_score"] >= 80
+
+        # 3. Verify company training status shows all 120/120 upgraded
+        status = client.get("/api/v1/company/training/status").json()
+        assert status["total_employees"] == 120
+        assert status["frontier_upgraded_count"] == 120
+        assert status["evaluated_employees_count"] == 120
+
+        # 4. Export Hugging Face ChatML SFT JSONL dataset
+        export = client.post("/api/v1/company/training/export-sft?min_score=80")
+        assert export.status_code == 200, export.text
+        edata = export.json()
+        assert edata["exported_examples"] >= 120
+        assert edata["format"] == "huggingface_chatml_jsonl"
+        out_file = Path(edata["path"])
+        assert out_file.is_file()
+        first_line = json.loads(out_file.read_text(encoding="utf-8").splitlines()[0])
+        assert len(first_line["messages"]) == 3
+        assert first_line["messages"][0]["role"] == "system"

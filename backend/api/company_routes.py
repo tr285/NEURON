@@ -99,6 +99,22 @@ class VoiceSpeakCompanyRequest(BaseModel):
     play_audio: bool = True
 
 
+class TrainAgentRequest(BaseModel):
+    preferred_provider: str | None = None
+    preferred_model: str | None = None
+    custom_scenario: str | None = Field(default=None, max_length=2000)
+    use_llm: bool = True
+    apply_playbook: bool = True
+
+
+class TrainBatchRequest(BaseModel):
+    preferred_provider: str | None = None
+    preferred_model: str | None = None
+    use_llm: bool = False
+    apply_playbook: bool = True
+    limit: int = Field(default=120, ge=1, le=120)
+
+
 @router.get("/dashboard")
 def get_company_dashboard(
     request: Request,
@@ -482,3 +498,85 @@ def list_company_audit_logs(
 ) -> list[dict[str, Any]]:
     user_scope = _resolve_user_scope(request, authorization, neuron_session)
     return request.app.state.company_orchestrator.list_audit_logs(user_scope=user_scope, limit=limit)
+
+
+@router.get("/training/status")
+def get_company_training_status(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_training.get_training_status(user_scope=user_scope)
+
+
+@router.post("/training/employee/{emp_id}")
+def train_single_company_employee(
+    emp_id: str,
+    payload: TrainAgentRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_training.train_employee(
+        employee_id=emp_id,
+        user_scope=user_scope,
+        preferred_provider=payload.preferred_provider,
+        preferred_model=payload.preferred_model,
+        custom_scenario=payload.custom_scenario,
+        use_llm=payload.use_llm,
+        apply_playbook=payload.apply_playbook,
+    )
+
+
+@router.post("/training/department/{dept_id}")
+def train_company_department(
+    dept_id: str,
+    payload: TrainBatchRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_training.train_department(
+        department_id=dept_id,
+        user_scope=user_scope,
+        preferred_provider=payload.preferred_provider,
+        preferred_model=payload.preferred_model,
+        use_llm=payload.use_llm,
+        apply_playbook=payload.apply_playbook,
+        limit=min(payload.limit, 10),
+    )
+
+
+@router.post("/training/all")
+def train_all_company_employees(
+    payload: TrainBatchRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_training.train_all_employees(
+        user_scope=user_scope,
+        preferred_provider=payload.preferred_provider,
+        preferred_model=payload.preferred_model,
+        use_llm=payload.use_llm,
+        apply_playbook=payload.apply_playbook,
+        limit=payload.limit,
+    )
+
+
+@router.post("/training/export-sft")
+def export_company_sft_dataset(
+    request: Request,
+    min_score: int = 80,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user_scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_training.export_sft_dataset(
+        user_scope=user_scope,
+        min_score=min_score,
+    )

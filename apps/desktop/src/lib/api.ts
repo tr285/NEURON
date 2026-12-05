@@ -1243,3 +1243,71 @@ export function interruptCompanyVoice() {
 export function fetchCompanyAuditLogs(limit = 60) {
   return request<Array<Record<string, unknown>>>(`/company/audit-logs?limit=${limit}`);
 }
+
+export interface CompanyTrainingStatus {
+  total_employees: number;
+  frontier_upgraded_count: number;
+  evaluated_employees_count: number;
+  total_training_runs: number;
+  avg_mastery_score: number;
+  company_mastery_tier: string;
+  tier_breakdown: Record<string, number>;
+}
+
+export function fetchCompanyTrainingStatus() {
+  return request<CompanyTrainingStatus>("/company/training/status");
+}
+
+export function trainCompanyEmployee(
+  empId: string,
+  options?: { preferred_provider?: string; use_llm?: boolean; apply_playbook?: boolean }
+) {
+  return request<{
+    employee_id: string;
+    name: string;
+    score: number;
+    mastery_tier: string;
+    provider_used: string;
+    model_used: string;
+  }>(`/company/training/employee/${empId}`, {
+    method: "POST",
+    body: JSON.stringify({
+      preferred_provider: options?.preferred_provider || undefined,
+      use_llm: options?.use_llm ?? true,
+      apply_playbook: options?.apply_playbook ?? true,
+    }),
+  });
+}
+
+export function trainAllCompanyEmployees(options?: {
+  preferred_provider?: string;
+  use_llm?: boolean;
+  apply_playbook?: boolean;
+  limit?: number;
+}) {
+  return request<{
+    trained_count: number;
+    avg_score: number;
+    mastery_tier: string;
+    tier_breakdown: Record<string, number>;
+  }>("/company/training/all", {
+    method: "POST",
+    body: JSON.stringify({
+      preferred_provider: options?.preferred_provider || undefined,
+      use_llm: options?.use_llm ?? false,
+      apply_playbook: options?.apply_playbook ?? true,
+      limit: options?.limit ?? 120,
+    }),
+  });
+}
+
+export function exportCompanySftDataset(minScore = 80) {
+  return request<{
+    exported_examples: number;
+    min_score: number;
+    format: string;
+    path: string;
+  }>(`/company/training/export-sft?min_score=${minScore}`, {
+    method: "POST",
+  });
+}

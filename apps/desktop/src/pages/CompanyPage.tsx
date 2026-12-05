@@ -20,6 +20,7 @@ import {
   createCompanyLearning,
   deleteCompanyLearning,
   dispatchCompanyObjective,
+  exportCompanySftDataset,
   fetchCompanyAuditLogs,
   fetchCompanyDashboard,
   fetchCompanyEmployeeDetail,
@@ -29,17 +30,21 @@ import {
   fetchCompanyProjectDetail,
   fetchCompanyProjects,
   fetchCompanyProposals,
+  fetchCompanyTrainingStatus,
   holdCeoAllHands,
   interruptCompanyVoice,
   pauseCompanyEmployee,
   resumeCompanyEmployee,
   reviewCompanyProposal,
   speakCompanyVoice,
+  trainAllCompanyEmployees,
+  trainCompanyEmployee,
   type CompanyDashboard,
   type CompanyEmployee,
   type CompanyLearningRecord,
   type CompanyProject,
   type CompanyProposal,
+  type CompanyTrainingStatus,
 } from "../lib/api";
 
 type TabId = "overview" | "directory" | "projects" | "comms" | "learning" | "audit";
@@ -55,6 +60,7 @@ export function CompanyPage() {
   const [learning, setLearning] = useState<CompanyLearningRecord[]>([]);
   const [proposals, setProposals] = useState<CompanyProposal[]>([]);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
+  const [trainingStatus, setTrainingStatus] = useState<CompanyTrainingStatus | null>(null);
 
   const [deptFilter, setDeptFilter] = useState<string>("");
   const [floorFilter, setFloorFilter] = useState<string>("");
@@ -76,7 +82,7 @@ export function CompanyPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [d, emps, projs, msgs, learn, props, logs] = await Promise.all([
+      const [d, emps, projs, msgs, learn, props, logs, tStatus] = await Promise.all([
         fetchCompanyDashboard(),
         fetchCompanyEmployees({
           department_id: deptFilter || undefined,
@@ -89,6 +95,7 @@ export function CompanyPage() {
         fetchCompanyLearning(),
         fetchCompanyProposals(),
         fetchCompanyAuditLogs(50),
+        fetchCompanyTrainingStatus().catch(() => null),
       ]);
       setDash(d);
       setEmployees(emps);
@@ -97,6 +104,7 @@ export function CompanyPage() {
       setLearning(learn);
       setProposals(props);
       setAuditLogs(logs);
+      setTrainingStatus(tStatus);
       if (projs.length > 0 && !selectedProject) {
         const detail = await fetchCompanyProjectDetail(projs[0].id).catch(() => null);
         if (detail) setSelectedProject(detail);
@@ -531,6 +539,33 @@ export function CompanyPage() {
                   <div className="flex gap-1">
                     <button
                       type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void trainCompanyEmployee(selectedEmp.id, {
+                          preferred_provider: commandProvider === "auto" ? undefined : commandProvider,
+                          use_llm: true,
+                          apply_playbook: true,
+                        })
+                          .then((r) => {
+                            setBanner(
+                              `Trained ${r.name}: ${r.mastery_tier} (${r.score}/100) via ${r.provider_used}/${r.model_used}.`
+                            );
+                            void inspectEmployee(selectedEmp.id);
+                            void loadAll();
+                          })
+                          .catch((err) =>
+                            setError(err instanceof Error ? err.message : "Agent training failed")
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                      className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                      title="Run Frontier Training Benchmark & Upgrade Playbook"
+                    >
+                      Train Agent
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         void speakCompanyVoice(
                           selectedEmp.id,
@@ -729,7 +764,94 @@ export function CompanyPage() {
       )}
 
       {tab === "learning" && (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
+          {/* Frontier Agent Training Academy */}
+          <div className="rounded-xl border border-indigo-500/30 bg-obsidian-900/80 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                  Frontier Agent Training Academy (Claude / GPT / Antigravity Standards)
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  Distills Frontier Reasoning Playbooks into all 120 agents, grades performance on 5-dimension rubrics, and exports Hugging Face ChatML JSONL datasets for LoRA fine-tuning.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void trainAllCompanyEmployees({
+                      preferred_provider: commandProvider === "auto" ? undefined : commandProvider,
+                      use_llm: false,
+                      apply_playbook: true,
+                      limit: 120,
+                    })
+                      .then((r) => {
+                        setBanner(
+                          `Trained all ${r.trained_count} employees — Avg Score: ${r.avg_score}/100 (${r.mastery_tier}).`
+                        );
+                        void loadAll();
+                      })
+                      .catch((err) => setError(err instanceof Error ? err.message : "Batch training failed"))
+                      .finally(() => setBusy(false));
+                  }}
+                  className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+                >
+                  {busy ? "Training..." : "Train All 120 Agents"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void exportCompanySftDataset(80)
+                      .then((r) =>
+                        setBanner(
+                          `Exported ${r.exported_examples} Hugging Face SFT examples (${r.format}) to ${r.path}`
+                        )
+                      )
+                      .catch((err) => setError(err instanceof Error ? err.message : "SFT export failed"))
+                      .finally(() => setBusy(false));
+                  }}
+                  className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
+                >
+                  Export HF SFT Dataset (JSONL)
+                </button>
+              </div>
+            </div>
+            {trainingStatus && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+                <div className="rounded-lg border border-zinc-800 bg-obsidian-950 p-2.5">
+                  <div className="text-[10px] text-zinc-400">Frontier Upgraded</div>
+                  <div className="font-mono text-base font-bold text-emerald-300">
+                    {trainingStatus.frontier_upgraded_count}/{trainingStatus.total_employees}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800 bg-obsidian-950 p-2.5">
+                  <div className="text-[10px] text-zinc-400">Avg Mastery Score</div>
+                  <div className="font-mono text-base font-bold text-cyan-300">
+                    {trainingStatus.avg_mastery_score}/100
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800 bg-obsidian-950 p-2.5">
+                  <div className="text-[10px] text-zinc-400">Company Tier</div>
+                  <div className="font-mono text-base font-bold text-indigo-300">
+                    {trainingStatus.company_mastery_tier}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800 bg-obsidian-950 p-2.5">
+                  <div className="text-[10px] text-zinc-400">Training Runs</div>
+                  <div className="font-mono text-base font-bold text-zinc-200">
+                    {trainingStatus.total_training_runs}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-xl border border-zinc-800 bg-obsidian-900/70 p-4">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
               8-Stage Self-Learning Records ({learning.length})
@@ -810,6 +932,7 @@ export function CompanyPage() {
               ))}
             </div>
           </div>
+        </div>
         </div>
       )}
 

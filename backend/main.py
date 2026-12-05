@@ -20,6 +20,7 @@ from backend.company.comms import CompanyCommsService
 from backend.company.learning import SelfLearningService
 from backend.company.orchestrator import CompanyOrchestrator
 from backend.company.registry import CompanyRegistryService
+from backend.company.training import AgentTrainingService
 from backend.updater.service import UpdaterService
 from backend.coding.architecture_analyzer import ArchitectureAnalyzer
 from backend.coding.build_manager import BuildManager
@@ -328,10 +329,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             model_router=model_router,
             learning_service=company_learning,
         )
+        company_training = AgentTrainingService(
+            db_manager=db_manager,
+            registry=company_registry,
+            learning=company_learning,
+            autonomous_worker=company_orchestrator.autonomous_worker,
+            data_dir=resolved_settings.data_dir,
+        )
         app.state.company_registry = company_registry
         app.state.company_comms = company_comms
         app.state.company_orchestrator = company_orchestrator
         app.state.company_learning = company_learning
+        app.state.company_training = company_training
 
         logger.info(
             "NEURON backend initialized",
