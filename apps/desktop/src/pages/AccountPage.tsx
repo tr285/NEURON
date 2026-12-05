@@ -144,8 +144,24 @@ export function AccountPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Owner bootstrap failed");
       setOwnerInitialized(true);
-      setMessage("Permanent Super Admin (owner) account claimed. Sign in with your new credentials.");
-      setMode("login");
+      // Automatically sign in as the newly claimed Owner account
+      const loginRes = await fetch(`${API_BASE}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (loginRes.ok) {
+        const loginData = await loginRes.json();
+        localStorage.setItem("neuron_access_token", loginData.access_token);
+        setToken(loginData.access_token);
+        setUser(loginData.user);
+        setMode("login");
+        setMessage("Permanent Super Admin (owner) account claimed and signed in! You can now open Super Admin.");
+      } else {
+        setUser(null);
+        setMessage("Permanent Super Admin (owner) account claimed. Sign in with your new credentials.");
+        setMode("login");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Owner bootstrap failed");
     } finally {
@@ -238,7 +254,7 @@ export function AccountPage() {
         </div>
       )}
 
-      {user ? (
+      {user && mode !== "owner_claim" ? (
         <div className="rounded-xl border border-zinc-800 bg-obsidian-900/70 p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
