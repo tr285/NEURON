@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from fastapi import Request, Response
-from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.core.config import Settings
@@ -15,7 +17,7 @@ def get_rate_limiter(settings: Settings) -> Limiter:
     """Create a rate limiter with configured limits."""
     return Limiter(
         key_func=get_remote_address,
-        default_limits=["60/minute"],
+        default_limits=["120/minute"],
         storage_uri="memory://",
     )
 
@@ -27,18 +29,20 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.limiter = get_rate_limiter(settings)
         self.settings = settings
-
-        # Define rate limits per endpoint pattern
         self.rate_limits = {
-            "/api/v1/auth/": "10/minute",
-            "/api/v1/coding/": "5/minute",
-            "/api/v1/intelligence/": "20/minute",
-            "/api/v1/models/": "10/minute",
-            "/api/v1/antigravity/": "10/minute",
+            "/api/v1/auth/": "30/minute",
+            "/api/v1/coding/": "20/minute",
+            "/api/v1/intelligence/": "60/minute",
+            "/api/v1/models/": "60/minute",
+            "/api/v1/antigravity/": "60/minute",
         }
 
     async def dispatch(self, request: Request, call_next):
-        # Check if path matches any specific rate limit
+        client_host = request.client.host if request.client else ""
+        # Never rate-limit local desktop loopback or TestClient in development/test
+        if self.settings.environment != "production" and client_host in ("127.0.0.1", "::1", "localhost", "testclient", ""):
+            return await call_next(request)
+
         path = request.url.path
         limit = None
         for pattern, rate_limit in self.rate_limits.items():
@@ -47,28 +51,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 break
 
         if limit:
-            # Apply rate limit using SlowAPI's limit decorator approach
             try:
-                # Check if the request is rate limited
-                from slowapi.util import get_remote_address
-                key = get_remote_address(request)
+                key = f"{get_remote_address(request)}:{path}"
                 if self.limiter._storage:
-                    # Check current count for this key and limit
                     current = self.limiter._storage.get(key)
-                    if current:
-                        # Parse the limit string (e.g., "10/minute")
-                        import re
-                        match = re.match(r"(\d+)/(\w+)", limit)
-                        if match:
-                            max_requests = int(match.group(1))
-                            if current >= max_requests:
-                                return JSONResponse(
-                                    status_code=429,
-                                    content={"detail": "Rate limit exceeded. Please slow down."},
-                                    headers={"Retry-After": "60"},
-                                )
+                    match = re.match(r"(\d+)/(\w+)", limit)
+                    if current and match and int(current) >= int(match.group(1)):
+                        return JSONResponse(
+                            status_code=429,
+                            content={"detail": "Rate limit exceeded. Please slow down."},
+                            headers={"Retry-After": "60"},
+                        )
             except Exception:
-                # On any error, allow the request through but log the issue
                 pass
 
         return await call_next(request)

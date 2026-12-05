@@ -149,12 +149,22 @@ class ExecutionEngine:
 
         started = time.perf_counter()
         try:
+            import os
+            import sys
+
+            exec_parts = list(parts)
+            if exec_parts and exec_parts[0] in ("python", "python3"):
+                exec_parts[0] = sys.executable
+            env = os.environ.copy()
+            venv_bin = str(Path(sys.executable).parent)
+            env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
             proc = subprocess.run(
-                parts,
+                exec_parts,
                 cwd=str(resolved_cwd),
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
+                env=env,
                 shell=False,
             )
             duration_ms = round((time.perf_counter() - started) * 1000.0, 2)

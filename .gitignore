@@ -25,6 +25,7 @@ data/*.db-wal
 data/*.db-shm
 data/*.sqlite
 data/owner_setup_token.txt
+data/provider_keys.json
 data/.run/
 logs/
 *.log

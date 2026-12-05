@@ -14,7 +14,7 @@ const sigs = new Set();
 const bodyIds = new Set();
 const presentations = { masculine: 0, feminine: 0, androgynous: 0 };
 const heightRange = { min: Infinity, max: -Infinity };
-const deptPresentations: Record<number, Set<string>> = {};
+const deptPresentations = {};
 
 for (let i = 1; i <= 120; i++) {
   const id = `titan-emp-${String(i).padStart(3, "0")}`;

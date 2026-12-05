@@ -63,9 +63,10 @@ export function NeuralModelLabPage() {
   const [selectedLayer, setSelectedLayer] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  // Phase 12B: OpenRouter & Free-Model Inference state (never stores secrets in browser storage)
+  // Cloud Inference & Direct App API Key Storage state
+  const [selectedProviderName, setSelectedProviderName] = useState<string>("openrouter");
   const [providers, setProviders] = useState<OnlineProviderInfo[]>([]);
-  const [freeModels, setFreeModels] = useState<OnlineModelCapability[]>([]);
+  const [allModels, setAllModels] = useState<OnlineModelCapability[]>([]);
   const [modelSettings, setModelSettings] = useState<ModelLabSettings | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [providerMsg, setProviderMsg] = useState<string | null>(null);
@@ -93,8 +94,9 @@ export function NeuralModelLabPage() {
         fetchModelSettings(),
       ]);
       setProviders(provs);
-      setFreeModels(mods.filter((m) => m.provider_name === "openrouter" && m.is_free_tier));
+      setAllModels(mods);
       setModelSettings(cfg);
+      setProviderErr(null);
     } catch (err) {
       setProviderErr(err instanceof Error ? err.message : "Failed to load provider status");
     }
@@ -107,7 +109,10 @@ export function NeuralModelLabPage() {
     void loadProviders();
   }, [loadProviders]);
 
-  const openrouter = providers.find((p) => p.name === "openrouter");
+  const activeProvider = providers.find((p) => p.name === selectedProviderName);
+  const freeModels = allModels.filter(
+    (m) => m.provider_name === selectedProviderName && m.is_free_tier
+  );
 
   const handleSaveKey = async () => {
     if (!apiKeyInput.trim()) return;
@@ -115,12 +120,12 @@ export function NeuralModelLabPage() {
     setProviderErr(null);
     setProviderMsg(null);
     try {
-      await saveProviderKey("openrouter", apiKeyInput.trim());
-      setApiKeyInput(""); // Clear input immediately; never retain secret in UI state
-      setProviderMsg("OpenRouter API key saved securely to macOS Keychain.");
+      await saveProviderKey(selectedProviderName, apiKeyInput.trim());
+      setApiKeyInput("");
+      setProviderMsg(`API key for '${selectedProviderName}' saved directly in NEURON local storage.`);
       await loadProviders();
     } catch (err) {
-      setProviderErr(err instanceof Error ? err.message : "Failed to save Keychain credential");
+      setProviderErr(err instanceof Error ? err.message : "Failed to save API key");
     } finally {
       setBusyProvider(false);
     }
@@ -132,25 +137,25 @@ export function NeuralModelLabPage() {
     setProviderMsg(null);
     setTestResult(null);
     try {
-      await deleteProviderKey("openrouter");
-      setProviderMsg("OpenRouter credential removed from macOS Keychain and provider disabled.");
+      await deleteProviderKey(selectedProviderName);
+      setProviderMsg(`API key for '${selectedProviderName}' removed and provider disabled.`);
       await loadProviders();
     } catch (err) {
-      setProviderErr(err instanceof Error ? err.message : "Failed to remove Keychain credential");
+      setProviderErr(err instanceof Error ? err.message : "Failed to remove API key");
     } finally {
       setBusyProvider(false);
     }
   };
 
   const handleToggleProvider = async () => {
-    if (!openrouter) return;
+    if (!activeProvider) return;
     setBusyProvider(true);
     setProviderErr(null);
     try {
-      await toggleOnlineProvider("openrouter", !openrouter.enabled);
+      await toggleOnlineProvider(selectedProviderName, !activeProvider.enabled);
       await loadProviders();
     } catch (err) {
-      setProviderErr(err instanceof Error ? err.message : "Failed to toggle OpenRouter");
+      setProviderErr(err instanceof Error ? err.message : `Failed to toggle ${selectedProviderName}`);
     } finally {
       setBusyProvider(false);
     }
@@ -193,11 +198,11 @@ export function NeuralModelLabPage() {
     setProviderErr(null);
     setTestResult(null);
     try {
-      const res = await testOnlineProvider("openrouter");
+      const res = await testOnlineProvider(selectedProviderName);
       setTestResult(res);
       await loadProviders();
     } catch (err) {
-      setProviderErr(err instanceof Error ? err.message : "OpenRouter connection test failed");
+      setProviderErr(err instanceof Error ? err.message : `${selectedProviderName} connection test failed`);
     } finally {
       setBusyProvider(false);
     }
@@ -210,8 +215,11 @@ export function NeuralModelLabPage() {
     try {
       const res = await runFreeModelInference({
         prompt: promptInput,
-        provider_name: "openrouter",
-        model_id: modelSettings?.selected_openrouter_model,
+        provider_name: selectedProviderName,
+        model_id:
+          selectedProviderName === "openrouter"
+            ? modelSettings?.selected_openrouter_model
+            : freeModels[0]?.model_id,
       });
       setInferResult(res);
     } catch (err) {
@@ -341,10 +349,10 @@ export function NeuralModelLabPage() {
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <KeyRound className="h-4 w-4 text-emerald-400" />
-              OpenRouter Cloud Inference (Free-Model-Only & macOS Keychain)
+              Cloud AI Inference & Direct App API Keys (Free-Model-Only)
             </h2>
             <p className="text-[11px] text-zinc-400">
-              Offline-first by default. Keys are stored only in macOS Keychain and never returned to the browser. Only verified <code>:free</code> models are permitted; quotas and availability may change by provider.
+              Add API keys directly in NEURON (stored locally with owner-only permissions; no macOS Keychain prompts). Supports OpenRouter, NVIDIA NIM, Gemini, Groq, and Cloudflare.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -385,16 +393,37 @@ export function NeuralModelLabPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Credential & Connection */}
           <div className="space-y-3 rounded-lg border border-zinc-800 bg-obsidian-950 p-3.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-zinc-200">Keychain Credential Status</span>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-zinc-200">Provider API Key</span>
+                <select
+                  value={selectedProviderName}
+                  onChange={(e) => {
+                    setSelectedProviderName(e.target.value);
+                    setTestResult(null);
+                    setProviderMsg(null);
+                    setProviderErr(null);
+                  }}
+                  className="rounded border border-zinc-700 bg-obsidian-900 px-2 py-0.5 text-[11px] text-cyan-300"
+                >
+                  {(providers.length > 0
+                    ? providers.map((p) => p.name)
+                    : ["openrouter", "nvidia", "gemini", "groq", "cloudflare"]
+                  ).map((name) => (
+                    <option key={name} value={name}>
+                      {name.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <span
                 className={`rounded px-2 py-0.5 font-mono text-[10px] ${
-                  openrouter?.has_api_key
+                  activeProvider?.has_api_key
                     ? "bg-emerald-500/15 text-emerald-300"
                     : "bg-zinc-800 text-zinc-400"
                 }`}
               >
-                {openrouter?.has_api_key ? "Configured" : "Not Configured"}
+                {activeProvider?.has_api_key ? "Configured" : "Not Configured"}
               </span>
             </div>
 
@@ -404,7 +433,7 @@ export function NeuralModelLabPage() {
                 autoComplete="off"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder="Enter OpenRouter API key (stored in macOS Keychain)"
+                placeholder={`Paste ${selectedProviderName.toUpperCase()} API key directly`}
                 className="flex-1 rounded-lg border border-zinc-800 bg-obsidian-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500"
               />
               <button
@@ -420,11 +449,11 @@ export function NeuralModelLabPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={busyProvider || !openrouter}
+                disabled={busyProvider || !activeProvider}
                 onClick={() => void handleToggleProvider()}
                 className="rounded-lg border border-zinc-800 bg-obsidian-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-700"
               >
-                {openrouter?.enabled ? "Disable OpenRouter" : "Enable OpenRouter"}
+                {activeProvider?.enabled ? `Disable ${selectedProviderName}` : `Enable ${selectedProviderName}`}
               </button>
               <button
                 type="button"
@@ -435,7 +464,7 @@ export function NeuralModelLabPage() {
                 <Plug className="h-3.5 w-3.5" />
                 Test Connection
               </button>
-              {openrouter?.has_api_key && (
+              {activeProvider?.has_api_key && (
                 <button
                   type="button"
                   disabled={busyProvider}
