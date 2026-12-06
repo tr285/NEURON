@@ -73,8 +73,9 @@ import type { CharacterBehaviourController } from "../components/world/character
 import { resolveCharacterProfile } from "../components/world/characterCatalog120";
 import { LabEnvironment3D } from "../components/world/LabEnvironment3D";
 import { BuildingExterior3D } from "../components/world/BuildingExterior3D";
-import type { CommandModuleId } from "../components/world/NeuralCommandCenter3D";
+import { COMMAND_SCREENS, type CommandModuleId } from "../components/world/NeuralCommandCenter3D";
 import type { HQCameraPreset } from "../components/world/FuturisticHQ3D";
+import { UnifiedVisitorController } from "../components/world/UnifiedVisitorController";
 import {
   CINEMATIC_TOUR_STOPS,
   CinematicTourOverlay,
@@ -188,6 +189,9 @@ export function LivingWorldPage() {
   const [visitorFirstPerson, setVisitorFirstPerson] = useState(false);
   const [visitorPaused, setVisitorPaused] = useState(false);
   const [visitorPrompt, setVisitorPrompt] = useState<string | null>(null);
+  const [visitorTeleport, setVisitorTeleport] = useState<[number, number, number] | null>(null);
+  const [visitorTeleportNonce, setVisitorTeleportNonce] = useState(0);
+  const isUnifiedHqScene = worldMode === "hq" || worldMode === "office" || worldMode === "visitor";
   const [visitorDialog, setVisitorDialog] = useState<null | "elevator" | "reception" | "customize">(null);
   const [visitorAppearance, setVisitorAppearance] = useState<VisitorAppearanceConfig>(() => {
     try {
@@ -358,18 +362,25 @@ export function LivingWorldPage() {
     setSelectedHqEmployee(null);
     if (mode === "hq") {
       setSceneMode("exterior");
-      setCameraMode("exterior_building");
+      setHqCutaway(true);
+      setHqCameraPreset("atrium");
+      setHqCameraNonce((n) => n + 1);
     } else if (mode === "command") {
       setSceneMode("interior");
       setCameraMode("overview");
-    } else if (mode === "exterior") {
-      setSceneMode("exterior");
-      setCameraMode("exterior_building");
     } else if (mode === "office") {
       setSceneMode("interior");
-      setCameraMode("overview");
+      setHqCutaway(true);
+      setHqCameraPreset("upper_floor");
+      setHqCameraNonce((n) => n + 1);
+    } else if (mode === "visitor") {
+      setActiveFloor(0);
+      setHqCutaway(true);
+      setVisitorTeleport(null);
+      setVisitorTeleportNonce((n) => n + 1);
     } else {
-      setCameraMode(visitorFirstPerson ? "first_person_visitor" : "third_person_visitor");
+      setSceneMode("exterior");
+      setCameraMode("exterior_building");
     }
   };
 
@@ -1014,16 +1025,16 @@ export function LivingWorldPage() {
                   antialias: !isMobile && viewSettings.antiAliasing,
                   powerPreference: "high-performance",
                   toneMapping: THREE.ACESFilmicToneMapping,
-                  toneMappingExposure: worldMode === "hq" && isDay ? 1.15 : worldMode === "command" ? 1.05 : isDay ? 1.08 : 1.02,
+                  toneMappingExposure: isUnifiedHqScene && isDay ? 1.15 : worldMode === "command" ? 1.05 : isDay ? 1.08 : 1.02,
                 }}
-                camera={{ position: worldMode === "hq" ? [0, 15, 48] : [0, 17, 26], fov: viewSettings.fov }}
+                camera={{ position: isUnifiedHqScene ? [0, 15, 48] : [0, 17, 26], fov: viewSettings.fov }}
               >
                 <color
                   attach="background"
                   args={[
                     worldMode === "command"
                       ? "#080B12"
-                      : worldMode === "hq" && isDay
+                      : isUnifiedHqScene && isDay
                       ? "#dbeafe"
                       : bgHex,
                   ]}
@@ -1033,16 +1044,16 @@ export function LivingWorldPage() {
                   args={[
                     worldMode === "command"
                       ? "#080B12"
-                      : worldMode === "hq" && isDay
+                      : isUnifiedHqScene && isDay
                       ? "#dbeafe"
                       : fogHex,
-                    worldMode === "hq" ? 75 : viewSettings.drawDistance * 0.35,
-                    worldMode === "hq" ? 210 : viewSettings.drawDistance,
+                    isUnifiedHqScene ? 85 : viewSettings.drawDistance * 0.35,
+                    isUnifiedHqScene ? 230 : viewSettings.drawDistance,
                   ]}
                 />
                 <hemisphereLight args={[skyColor, groundBounceColor, isDay ? 0.95 : 0.6]} />
                 <ambientLight intensity={(isDay ? 0.42 : 0.25) * viewSettings.indoorBrightness} />
-                {worldMode !== "hq" && (
+                {!isUnifiedHqScene && (
                   <directionalLight
                     position={[18, 28, 16]}
                     intensity={keyIntensity * viewSettings.shadowIntensity}
@@ -1063,7 +1074,7 @@ export function LivingWorldPage() {
                 {/* Soft Architectural Rim & Fill Lights */}
                 <directionalLight position={[-14, 12, -16]} intensity={isDay ? 0.65 : 0.45} color="#fde68a" />
                 <directionalLight position={[12, 9, -18]} intensity={0.55} color="#bfdbfe" />
-                {worldMode !== "hq" && (
+                {!isUnifiedHqScene && (
                   <pointLight position={[0, 6.5, 0]} intensity={1.4} color="#38bdf8" distance={28} />
                 )}
 
@@ -1087,11 +1098,11 @@ export function LivingWorldPage() {
                   />
                 )}
 
-                {worldMode !== "hq" && (quality === "high" || quality === "cinematic") && world?.settings.effects_enabled === 1 && (
+                {!isUnifiedHqScene && (quality === "high" || quality === "cinematic") && world?.settings.effects_enabled === 1 && (
                   <Stars radius={58} depth={25} count={quality === "cinematic" ? 900 : 500} factor={2.2} fade speed={0.25} />
                 )}
 
-                {worldMode === "hq" ? (
+                {isUnifiedHqScene ? (
                   <Suspense fallback={null}>
                     <FuturisticHQ3D
                       quality={isMobile ? "low" : viewSettings.quality === "ultra" ? "ultra" : quality}
@@ -1102,6 +1113,7 @@ export function LivingWorldPage() {
                       activeFloor={activeFloor}
                       cameraPreset={hqCameraPreset}
                       cameraTransitionNonce={hqCameraNonce}
+                      visitorActive={worldMode === "visitor"}
                       controlsRef={controlsRef}
                       dashboard={companyDash}
                       floors={companyDash?.floors ?? []}
@@ -1130,6 +1142,20 @@ export function LivingWorldPage() {
                       }}
                       onOpenCommandCenter={() => enterBuildingMode("command")}
                     />
+                    <UnifiedVisitorController
+                      active={worldMode === "visitor"}
+                      paused={visitorPaused}
+                      activeFloor={activeFloor}
+                      teleportTarget={visitorTeleport}
+                      teleportNonce={visitorTeleportNonce}
+                      onNearInteractable={setVisitorPrompt}
+                      onInteract={(kind) => {
+                        if (kind === "elevator") setVisitorDialog("elevator");
+                        else if (kind === "reception") setVisitorDialog("reception");
+                        else if (kind === "command") enterBuildingMode("command");
+                      }}
+                      onEscape={() => setVisitorPaused((p) => !p)}
+                    />
                   </Suspense>
                 ) : worldMode === "command" ? (
                   <Suspense fallback={null}>
@@ -1153,37 +1179,14 @@ export function LivingWorldPage() {
                     quality={viewSettings.quality === "ultra" ? "ultra" : quality}
                     timeOfDay={ambientPhase}
                     animateEnvironment={viewSettings.environmentAnimations}
-                    doorOpenFactor={
-                      worldMode === "visitor" && Math.hypot(visitorPosRef.current.x, visitorPosRef.current.z - 12.5) < 7
-                        ? 1
-                        : 0
-                    }
+                    doorOpenFactor={0}
                     onEnterLobby={() => {
-                      setSceneMode("interior");
                       setActiveFloor(0);
-                      setCameraMode(
-                        worldMode === "visitor"
-                          ? visitorFirstPerson
-                            ? "first_person_visitor"
-                            : "third_person_visitor"
-                          : "overview"
-                      );
+                      enterBuildingMode("hq");
                     }}
                     onSelectFloor={(fl) => {
-                      if (worldMode === "visitor" && fl > viewSettings.visitorAllowedMaxFloor) {
-                        setElevatorBanner(`Visitor access restricted to Floors 0–${viewSettings.visitorAllowedMaxFloor}`);
-                        window.setTimeout(() => setElevatorBanner(null), 1800);
-                        return;
-                      }
-                      setSceneMode("interior");
                       setActiveFloor(fl);
-                      setCameraMode(
-                        worldMode === "visitor"
-                          ? visitorFirstPerson
-                            ? "first_person_visitor"
-                            : "third_person_visitor"
-                          : "overview"
-                      );
+                      enterBuildingMode("office");
                     }}
                   />
                 ) : (
@@ -1266,7 +1269,7 @@ export function LivingWorldPage() {
                 )}
 
                 <VisitorCharacter3D
-                  active={worldMode === "visitor"}
+                  active={worldMode === "visitor" && !isUnifiedHqScene}
                   sceneMode={sceneMode}
                   floorNumber={activeFloor}
                   locations={world?.locations ?? []}
@@ -1293,7 +1296,7 @@ export function LivingWorldPage() {
                 />
 
                 <WorldPerfProbe onSample={viewSettings.showFps || showPerfHud ? setPerfSnap : undefined} />
-                {worldMode !== "hq" && worldMode !== "command" && (
+                {!isUnifiedHqScene && worldMode !== "command" && (
                   <WorldCameraRig
                     mode={cameraMode}
                     selectedAgent={selectedAgent}
@@ -1310,15 +1313,17 @@ export function LivingWorldPage() {
                     isExterior={sceneMode === "exterior"}
                   />
                 )}
-                <OrbitControls
-                  ref={controlsRef}
-                  enableDamping
-                  dampingFactor={0.07}
-                  maxPolarAngle={Math.PI / 2 - 0.05}
-                  minPolarAngle={0.14}
-                  maxDistance={worldMode === "hq" ? 175 : 46}
-                  minDistance={1.5}
-                />
+                {worldMode !== "visitor" && (
+                  <OrbitControls
+                    ref={controlsRef}
+                    enableDamping
+                    dampingFactor={0.07}
+                    maxPolarAngle={Math.PI / 2 - 0.05}
+                    minPolarAngle={0.14}
+                    maxDistance={isUnifiedHqScene ? 175 : 46}
+                    minDistance={1.5}
+                  />
+                )}
               </Canvas>
             </ErrorBoundary>
           )}
@@ -1843,8 +1848,43 @@ export function LivingWorldPage() {
         onExit={() => setTourActive(false)}
       />
 
+      {/* Command Center Operational Screen Inspector Card (Real Backend Telemetry) */}
+      {worldMode === "command" && (
+        <div className="pointer-events-auto absolute bottom-20 right-4 z-30 w-80 rounded-xl border border-cyan-400/35 bg-[#080B12]/92 p-4 text-xs text-[#F4F7FB] shadow-2xl backdrop-blur-md">
+          {(() => {
+            const mod = COMMAND_SCREENS.find((s) => s.id === activeCommandModule) ?? COMMAND_SCREENS[0];
+            return (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-[10px] text-cyan-300">NEURAL COMMAND SCREEN</div>
+                    <div className="font-['Space_Grotesk',sans-serif] text-sm font-semibold">{mod.title}</div>
+                    <div className="text-[11px] text-[#8A97A8]">{mod.subtitle}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => enterBuildingMode("hq")}
+                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-500/25"
+                  >
+                    ← HQ
+                  </button>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-[#101722] p-2.5 font-mono text-[10px]">
+                  <div>Staff: <span className="text-cyan-300">{companyDash?.employees.total ?? 120}</span></div>
+                  <div>Active: <span className="text-emerald-300">{companyDash?.employees.active ?? 0}</span></div>
+                  <div>Completed: <span className="text-cyan-200">{companyDash?.tasks.completed ?? 0}</span></div>
+                  <div>Gates: <span className="text-amber-300">{companyDash?.tasks.pending_approvals ?? 0}</span></div>
+                  <div>Messages: <span className="text-slate-200">{companyDash?.messages_total ?? 0}</span></div>
+                  <div>Lessons: <span className="text-emerald-300">{companyDash?.learning_records_total ?? 0}</span></div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Selected 11-Floor HQ Employee Profile Card (Real Backend Data) */}
-      {worldMode === "hq" && selectedHqEmployee && (
+      {isUnifiedHqScene && selectedHqEmployee && (
         <div className="pointer-events-auto absolute bottom-20 right-4 z-30 w-80 rounded-xl border border-cyan-400/35 bg-[#080B12]/92 p-4 text-xs text-[#F4F7FB] shadow-2xl backdrop-blur-md">
           <div className="flex items-start justify-between gap-2">
             <div>

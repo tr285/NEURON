@@ -38,6 +38,7 @@ export interface FuturisticHQ3DProps {
   activeFloor: number;
   cameraPreset: HQCameraPreset;
   cameraTransitionNonce: number;
+  visitorActive?: boolean;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
   dashboard: CompanyDashboard | null;
   floors: CompanyFloor[];
@@ -95,6 +96,7 @@ function HQCameraTransitioner({
   selectedEmployee,
   employees,
   reducedMotion,
+  visitorActive,
   controlsRef,
 }: {
   preset: HQCameraPreset;
@@ -103,6 +105,7 @@ function HQCameraTransitioner({
   selectedEmployee: CompanyEmployee | null;
   employees: CompanyEmployee[];
   reducedMotion: boolean;
+  visitorActive?: boolean;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
 }) {
   const { camera } = useThree();
@@ -158,7 +161,7 @@ function HQCameraTransitioner({
   }, [preset, nonce, activeFloor, selectedEmployee, employees]);
 
   useFrame((_, delta) => {
-    if (!transitioning.current) return;
+    if (visitorActive || !transitioning.current) return;
     const t = reducedMotion ? 1 : Math.min(1, delta * 3.8);
     camera.position.lerp(desiredPos.current, t);
     if (controlsRef.current) {
@@ -192,6 +195,7 @@ export function FuturisticHQ3D({
   activeFloor,
   cameraPreset,
   cameraTransitionNonce,
+  visitorActive = false,
   controlsRef,
   dashboard,
   floors,
@@ -334,6 +338,7 @@ export function FuturisticHQ3D({
         selectedEmployee={selectedEmployee}
         employees={employees}
         reducedMotion={reducedMotion}
+        visitorActive={visitorActive}
         controlsRef={controlsRef}
       />
 
