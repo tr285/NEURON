@@ -119,8 +119,8 @@ function HQCameraTransitioner({
       desiredPos.current.set(48, 30, 66);
       desiredTarget.current.set(0, 22, -2);
     } else if (preset === "atrium") {
-      desiredPos.current.set(0, 12, 40);
-      desiredTarget.current.set(0, 24, -10);
+      desiredPos.current.set(0, 15, 48);
+      desiredTarget.current.set(0, 21, -6);
     } else if (preset === "exterior_campus") {
       desiredPos.current.set(86, 32, 102);
       desiredTarget.current.set(0, 16, 0);
@@ -207,6 +207,9 @@ export function FuturisticHQ3D({
   const elevatorRightRef = useRef<THREE.Group>(null);
   const southGlassRef = useRef<THREE.Mesh>(null);
   const atriumWaterRef = useRef<THREE.Mesh>(null);
+  const waterfallLeftRef = useRef<THREE.Mesh>(null);
+  const waterfallRightRef = useRef<THREE.Mesh>(null);
+  const fountainJetRef = useRef<THREE.Mesh>(null);
   const mullionsRef = useRef<THREE.InstancedMesh>(null);
   const stairsRef = useRef<THREE.InstancedMesh>(null);
 
@@ -311,6 +314,14 @@ export function FuturisticHQ3D({
     if (atriumWaterRef.current) {
       const mat = atriumWaterRef.current.material as THREE.MeshPhysicalMaterial;
       mat.roughness = 0.06 + Math.sin(t * 1.4) * 0.025;
+    }
+    if (waterfallLeftRef.current && waterfallRightRef.current) {
+      const shimmer = 0.42 + Math.sin(t * 3.2) * 0.08;
+      (waterfallLeftRef.current.material as THREE.MeshPhysicalMaterial).opacity = shimmer;
+      (waterfallRightRef.current.material as THREE.MeshPhysicalMaterial).opacity = shimmer;
+    }
+    if (fountainJetRef.current) {
+      fountainJetRef.current.scale.y = 0.92 + Math.sin(t * 4.5) * 0.14;
     }
   });
 
@@ -454,10 +465,10 @@ export function FuturisticHQ3D({
         <meshPhysicalMaterial color="#eef7fc" transparent opacity={cutaway ? 0 : 0.14} roughness={0.05} metalness={0.1} clearcoat={0.92} side={THREE.DoubleSide} depthWrite={false} />
       </mesh>
 
-      {/* Instanced Ultra-Thin Brushed-Aluminum Facade Mullions (1 draw call) */}
+      {/* Instanced Ultra-Thin Champagne-Gold & Brushed-Bronze Facade Mullions (1 draw call) */}
       <instancedMesh ref={mullionsRef} args={[undefined, undefined, 16]}>
         <boxGeometry args={[0.14, roofY, 0.24]} />
-        <meshStandardMaterial color="#d8e0ea" roughness={0.28} metalness={0.72} />
+        <meshStandardMaterial color="#cbb082" roughness={0.28} metalness={0.76} />
       </instancedMesh>
 
       {/* Instanced Grand Lobby Staircase (1 draw call) */}
@@ -519,10 +530,83 @@ export function FuturisticHQ3D({
         </group>
       ))}
 
-      {/* Central Ground-Floor Atrium Reflecting Water Feature & Stepping Stone Bridge */}
+      {/* Monumental Sculptural Central Architectural Tower Rising Through the Grand Atrium */}
+      <group position={[0, 0.3, -9.8]}>
+        {/* Tapered Sculpted Warm-White Central Spire */}
+        <mesh position={[0, roofY * 0.48, 0]} castShadow={castShadow} receiveShadow={castShadow}>
+          <cylinderGeometry args={[2.1, 3.4, roofY * 0.96, 20]} />
+          <meshStandardMaterial map={textures.concreteMap} color="#faf8f4" roughness={0.32} metalness={0.06} />
+        </mesh>
+        {/* Champagne Gold Architectural Collar Rings every 2 Floors */}
+        {[2, 4, 6, 8, 10].map((fl) => {
+          const r = 3.4 - (fl / 11) * 1.25;
+          return (
+            <mesh key={`collar-${fl}`} position={[0, fl * HQ_FLOOR_HEIGHT, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[r + 0.12, 0.14, 10, 32]} />
+              <meshStandardMaterial
+                color="#d6b376"
+                emissive={isNight ? "#f59e0b" : "#d6b376"}
+                emissiveIntensity={isNight ? 0.55 : 0.18}
+                roughness={0.24}
+                metalness={0.85}
+              />
+            </mesh>
+          );
+        })}
+        {/* Brushed Bronze Vertical Architectural Spine Flutes */}
+        {[-1, 1].map((side, i) => (
+          <mesh key={`flute-${i}`} position={[side * 2.55, roofY * 0.48, 1.35]}>
+            <boxGeometry args={[0.24, roofY * 0.94, 0.32]} />
+            <meshStandardMaterial color="#8c6b48" roughness={0.32} metalness={0.78} />
+          </mesh>
+        ))}
+        {/* Twin Cascading Architectural Waterfalls Flowing Down into the Atrium Pool */}
+        <mesh ref={waterfallLeftRef} position={[-3.3, 9.5, 2.2]}>
+          <planeGeometry args={[1.65, 18.5]} />
+          <meshPhysicalMaterial
+            color="#b7e7f9"
+            transparent
+            opacity={0.44}
+            roughness={0.08}
+            metalness={0.12}
+            clearcoat={0.95}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+        <mesh ref={waterfallRightRef} position={[3.3, 9.5, 2.2]}>
+          <planeGeometry args={[1.65, 18.5]} />
+          <meshPhysicalMaterial
+            color="#b7e7f9"
+            transparent
+            opacity={0.44}
+            roughness={0.08}
+            metalness={0.12}
+            clearcoat={0.95}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+      </group>
+
+      {/* Suspended Architectural Champagne-Gold Atrium Halo Chandeliers */}
+      {[16, 29, 41].map((hy, idx) => (
+        <mesh key={`halo-${idx}`} position={[0, hy, 2.5]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[6.2 - idx * 0.7, 0.11, 10, 48]} />
+          <meshStandardMaterial
+            color="#e2c287"
+            emissive="#fff2d6"
+            emissiveIntensity={isNight ? 1.5 : 0.55}
+            roughness={0.22}
+            metalness={0.82}
+          />
+        </mesh>
+      ))}
+
+      {/* Central Ground-Floor Atrium Reflecting Pool, Decorative Gold Fountain & Stepping Stone Bridge */}
       <group position={[0, 0.3, 3.8]}>
         <mesh ref={atriumWaterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-          <planeGeometry args={[5.4, 11.5]} />
+          <planeGeometry args={[7.2, 13.5]} />
           <meshPhysicalMaterial
             color={isNight ? "#0d2b45" : "#7ac7e3"}
             roughness={0.07}
@@ -530,10 +614,32 @@ export function FuturisticHQ3D({
             clearcoat={0.95}
           />
         </mesh>
-        {[-3.2, 0, 3.2].map((sz, si) => (
+        {/* Multi-Tier Champagne-Gold Decorative Atrium Fountain */}
+        <group position={[0, 0.05, 0]}>
+          <mesh position={[0, 0.25, 0]}>
+            <cylinderGeometry args={[1.9, 2.1, 0.45, 24]} />
+            <meshStandardMaterial color="#f5f1e8" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.72, 0]}>
+            <cylinderGeometry args={[1.1, 0.35, 0.48, 20]} />
+            <meshStandardMaterial color="#d6b376" roughness={0.24} metalness={0.84} />
+          </mesh>
+          <mesh ref={fountainJetRef} position={[0, 1.85, 0]}>
+            <coneGeometry args={[0.42, 2.2, 12, 1, true]} />
+            <meshPhysicalMaterial
+              color="#d7f3ff"
+              transparent
+              opacity={0.55}
+              roughness={0.06}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+        </group>
+        {[-4.4, 4.4].map((sz, si) => (
           <mesh key={`stone-${si}`} position={[0, 0.06, sz]}>
-            <boxGeometry args={[3.4, 0.08, 1.15]} />
-            <meshStandardMaterial map={textures.stoneMap} roughness={0.62} />
+            <boxGeometry args={[4.4, 0.08, 1.25]} />
+            <meshStandardMaterial map={textures.stoneMap} roughness={0.58} />
           </mesh>
         ))}
       </group>

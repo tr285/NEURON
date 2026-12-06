@@ -69,15 +69,15 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = "#c89664";
+      ctx.fillStyle = "#8a5c3a";
       ctx.fillRect(0, 0, w, h);
-      // Warm natural oak grain planks
+      // Warm natural walnut grain planks
       for (let y = 0; y < h; y += 2) {
-        const shade = Math.sin(y * 0.28) * 10 + Math.cos(y * 0.11) * 6;
-        ctx.fillStyle = `rgb(${200 + shade}, ${149 + shade * 0.8}, ${99 + shade * 0.6})`;
+        const shade = Math.sin(y * 0.28) * 11 + Math.cos(y * 0.11) * 7;
+        ctx.fillStyle = `rgb(${138 + shade}, ${92 + shade * 0.72}, ${58 + shade * 0.5})`;
         ctx.fillRect(0, y, w, 2);
       }
-      ctx.strokeStyle = "rgba(92,58,28,0.22)";
+      ctx.strokeStyle = "rgba(54,30,14,0.28)";
       ctx.lineWidth = 1;
       for (let y = 0; y <= h; y += 32) {
         ctx.beginPath();

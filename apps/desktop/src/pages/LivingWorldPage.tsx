@@ -134,7 +134,8 @@ export function LivingWorldPage() {
   const [camDistance, setCamDistance] = useState(1.0);
   const [camFov, setCamFov] = useState(44);
   const [cinematicHud, setCinematicHud] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [showDevTools, setShowDevTools] = useState(false);
   const [ambientPhase, setAmbientPhase] = useState(0.62); // Day-lit studio by default
   const [busy, setBusy] = useState(false);
   const [agentTaskInput, setAgentTaskInput] = useState("");
@@ -166,7 +167,7 @@ export function LivingWorldPage() {
   const [worldMode, setWorldMode] = useState<"hq" | "command" | "exterior" | "office" | "visitor">("hq");
   const [sceneMode, setSceneMode] = useState<"exterior" | "interior">("interior");
   const [hqCutaway, setHqCutaway] = useState(true);
-  const [hqCameraPreset, setHqCameraPreset] = useState<HQCameraPreset>("full_overview");
+  const [hqCameraPreset, setHqCameraPreset] = useState<HQCameraPreset>("atrium");
   const [hqCameraNonce, setHqCameraNonce] = useState(0);
   const [companyDash, setCompanyDash] = useState<CompanyDashboard | null>(null);
   const [allCompanyEmployees, setAllCompanyEmployees] = useState<CompanyEmployee[]>([]);
@@ -660,44 +661,67 @@ export function LivingWorldPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowPerfHud((p) => !p)}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] transition ${
-              showPerfHud
-                ? "bg-emerald-600 text-white"
-                : "border border-zinc-800 bg-obsidian-950 text-zinc-400 hover:border-zinc-700"
-            }`}
-            title="Toggle Apple Silicon Performance HUD"
+            onClick={() => setAmbientPhase((p) => (p > 0.4 ? 0.16 : 0.62))}
+            className="rounded-md border border-amber-500/35 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:border-amber-400/60"
+            title="Switch between bright natural daylight and warm blue-hour evening"
           >
-            <Activity className="h-3 w-3" />
-            Perf
+            {ambientPhase > 0.4 ? "Daylight" : "Evening"}
           </button>
           <button
             type="button"
-            onClick={() => setShowDiag((s) => !s)}
-            className={`rounded-md px-2 py-1 text-[10px] transition ${
-              showDiag
-                ? "bg-amber-600 text-white"
+            onClick={() => setShowDevTools((d) => !d)}
+            className={`rounded-md px-2 py-1 text-[10px] font-medium transition ${
+              showDevTools
+                ? "bg-indigo-600 text-white"
                 : "border border-zinc-800 bg-obsidian-950 text-zinc-400 hover:border-zinc-700"
             }`}
-            title="Toggle Animation State Validation Diagnostics"
+            title="Toggle Developer & Render Quality Controls"
           >
-            Diag
+            Dev
           </button>
-          <span className="mx-1 text-zinc-700">|</span>
-          {(["low", "medium", "high", "cinematic"] as const).map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => void updateWorldSettings({ quality_preset: q }).then(load)}
-              className={`rounded-md px-2 py-1 text-[10px] uppercase transition-colors ${
-                quality === q
-                  ? "bg-indigo-600 text-white"
-                  : "border border-zinc-800 bg-obsidian-950 text-zinc-400 hover:border-zinc-700"
-              }`}
-            >
-              {q}
-            </button>
-          ))}
+          {showDevTools && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowPerfHud((p) => !p)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] transition ${
+                  showPerfHud
+                    ? "bg-emerald-600 text-white"
+                    : "border border-zinc-800 bg-obsidian-950 text-zinc-400 hover:border-zinc-700"
+                }`}
+                title="Toggle Apple Silicon Performance HUD"
+              >
+                <Activity className="h-3 w-3" />
+                Perf
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDiag((s) => !s)}
+                className={`rounded-md px-2 py-1 text-[10px] transition ${
+                  showDiag
+                    ? "bg-amber-600 text-white"
+                    : "border border-zinc-800 bg-obsidian-950 text-zinc-400 hover:border-zinc-700"
+                }`}
+                title="Toggle Animation State Validation Diagnostics"
+              >
+                Diag
+              </button>
+              {(["low", "medium", "high", "cinematic"] as const).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => void updateWorldSettings({ quality_preset: q }).then(load)}
+                  className={`rounded-md px-2 py-1 text-[10px] uppercase transition-colors ${
+                    quality === q
+                      ? "bg-indigo-600 text-white"
+                      : "border border-zinc-800 bg-obsidian-950 text-zinc-400 hover:border-zinc-700"
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </>
+          )}
           <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
             {(
               [
@@ -893,31 +917,33 @@ export function LivingWorldPage() {
               </>
             )}
           </div>
-          <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
-            {([1, 2, 3, 4] as const).map((lvl) => (
+          {showDevTools && (
+            <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
+              {([1, 2, 3, 4] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setGraphLevel(lvl)}
+                  className={`rounded px-1.5 py-0.5 font-mono transition ${
+                    graphLevel === lvl
+                      ? "bg-cyan-500/20 text-cyan-300"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                  title={`Neural Graph Level ${lvl}`}
+                >
+                  L{lvl}
+                </button>
+              ))}
               <button
-                key={lvl}
                 type="button"
-                onClick={() => setGraphLevel(lvl)}
-                className={`rounded px-1.5 py-0.5 font-mono transition ${
-                  graphLevel === lvl
-                    ? "bg-cyan-500/20 text-cyan-300"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-                title={`Neural Graph Level ${lvl}`}
+                onClick={() => void syncLabDigitalTwin().then(() => load())}
+                className="rounded px-1.5 py-0.5 text-emerald-300 hover:bg-emerald-500/15"
+                title="Sync Mac Digital Twin Graph"
               >
-                L{lvl}
+                Sync
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => void syncLabDigitalTwin().then(() => load())}
-              className="rounded px-1.5 py-0.5 text-emerald-300 hover:bg-emerald-500/15"
-              title="Sync Mac Digital Twin Graph"
-            >
-              Sync
-            </button>
-          </div>
+            </div>
+          )}
 
           <button
             type="button"
@@ -990,7 +1016,7 @@ export function LivingWorldPage() {
                   toneMapping: THREE.ACESFilmicToneMapping,
                   toneMappingExposure: worldMode === "hq" && isDay ? 1.15 : worldMode === "command" ? 1.05 : isDay ? 1.08 : 1.02,
                 }}
-                camera={{ position: worldMode === "hq" ? [62, 38, 92] : [0, 17, 26], fov: viewSettings.fov }}
+                camera={{ position: worldMode === "hq" ? [0, 15, 48] : [0, 17, 26], fov: viewSettings.fov }}
               >
                 <color
                   attach="background"
