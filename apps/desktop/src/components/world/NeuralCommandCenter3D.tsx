@@ -196,19 +196,36 @@ export function NeuralCommandCenter3D({
         <meshBasicMaterial color="#48DDF5" transparent opacity={0.85} />
       </mesh>
 
-      {/* Curved Executive Conference Consoles around the Core */}
+      {/* Curved Executive Conference Consoles & Modern Ergonomic Chairs around the Core */}
       {[0, 1, 2, 3].map((idx) => {
         const a = (idx / 4) * Math.PI * 2 + Math.PI / 4;
         return (
           <group key={`desk-${idx}`} position={[Math.cos(a) * 9.5, 0.5, Math.sin(a) * 9.5]} rotation={[0, -a + Math.PI / 2, 0]}>
             <mesh>
-              <boxGeometry args={[4.4, 0.85, 1.3]} />
-              <meshStandardMaterial color="#172230" roughness={0.32} metalness={0.55} />
+              <boxGeometry args={[4.6, 0.85, 1.35]} />
+              <meshStandardMaterial color="#172230" roughness={0.28} metalness={0.58} />
             </mesh>
             <mesh position={[0, 0.82, 0]} rotation={[-0.25, 0, 0]}>
-              <planeGeometry args={[3.4, 0.7]} />
-              <meshBasicMaterial color="#48DDF5" transparent opacity={0.35} side={THREE.DoubleSide} />
+              <planeGeometry args={[3.6, 0.72]} />
+              <meshBasicMaterial color="#48DDF5" transparent opacity={0.42} side={THREE.DoubleSide} />
             </mesh>
+            {/* Three Modern Executive Chairs per Console */}
+            {[-1.35, 0, 1.35].map((cx, ci) => (
+              <group key={ci} position={[cx, -0.05, 1.15]}>
+                <mesh position={[0, 0.05, 0]}>
+                  <boxGeometry args={[0.56, 0.09, 0.54]} />
+                  <meshStandardMaterial color="#1f2937" roughness={0.65} />
+                </mesh>
+                <mesh position={[0, 0.42, 0.24]} rotation={[-0.1, 0, 0]}>
+                  <boxGeometry args={[0.52, 0.68, 0.08]} />
+                  <meshStandardMaterial color="#263244" roughness={0.6} />
+                </mesh>
+                <mesh position={[0, -0.22, 0]}>
+                  <cylinderGeometry args={[0.05, 0.05, 0.44, 8]} />
+                  <meshStandardMaterial color="#64748b" metalness={0.8} roughness={0.25} />
+                </mesh>
+              </group>
+            ))}
           </group>
         );
       })}

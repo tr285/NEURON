@@ -74,6 +74,7 @@ import { resolveCharacterProfile } from "../components/world/characterCatalog120
 import { LabEnvironment3D } from "../components/world/LabEnvironment3D";
 import { BuildingExterior3D } from "../components/world/BuildingExterior3D";
 import type { CommandModuleId } from "../components/world/NeuralCommandCenter3D";
+import type { HQCameraPreset } from "../components/world/FuturisticHQ3D";
 import {
   CINEMATIC_TOUR_STOPS,
   CinematicTourOverlay,
@@ -164,7 +165,9 @@ export function LivingWorldPage() {
   const [elevatorBanner, setElevatorBanner] = useState<string | null>(null);
   const [worldMode, setWorldMode] = useState<"hq" | "command" | "exterior" | "office" | "visitor">("hq");
   const [sceneMode, setSceneMode] = useState<"exterior" | "interior">("interior");
-  const [hqCutaway, setHqCutaway] = useState(false);
+  const [hqCutaway, setHqCutaway] = useState(true);
+  const [hqCameraPreset, setHqCameraPreset] = useState<HQCameraPreset>("hq_overview");
+  const [hqCameraNonce, setHqCameraNonce] = useState(0);
   const [companyDash, setCompanyDash] = useState<CompanyDashboard | null>(null);
   const [allCompanyEmployees, setAllCompanyEmployees] = useState<CompanyEmployee[]>([]);
   const [selectedHqEmployee, setSelectedHqEmployee] = useState<CompanyEmployee | null>(null);
@@ -723,18 +726,45 @@ export function LivingWorldPage() {
             ))}
           </div>
           {worldMode === "hq" && (
-            <button
-              type="button"
-              onClick={() => setHqCutaway((v) => !v)}
-              className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
-                hqCutaway
-                  ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
-                  : "border-zinc-700 bg-obsidian-950 text-zinc-300 hover:border-cyan-500/50"
-              }`}
-              title="Slice open front glass facade to inspect all 11 floors"
-            >
-              {hqCutaway ? "Cutaway: ON" : "Cutaway"}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setHqCutaway((v) => !v)}
+                className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
+                  hqCutaway
+                    ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                    : "border-zinc-700 bg-obsidian-950 text-zinc-300 hover:border-cyan-500/50"
+                }`}
+                title="Toggle open architectural cutaway vs closed glass curtain wall"
+              >
+                {hqCutaway ? "Open Atrium" : "Closed Glass"}
+              </button>
+              <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
+                {(
+                  [
+                    { id: "hq_overview", label: "Overview" },
+                    { id: "atrium", label: "Atrium" },
+                    { id: "floor", label: `F${activeFloor}` },
+                  ] as const
+                ).map((cam) => (
+                  <button
+                    key={cam.id}
+                    type="button"
+                    onClick={() => {
+                      setHqCameraPreset(cam.id);
+                      setHqCameraNonce((n) => n + 1);
+                    }}
+                    className={`rounded px-1.5 py-0.5 font-medium transition ${
+                      hqCameraPreset === cam.id
+                        ? "bg-cyan-500/25 text-cyan-200"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {cam.label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           <button
             type="button"
@@ -1011,12 +1041,17 @@ export function LivingWorldPage() {
                       reducedMotion={reducedMotion}
                       cutaway={hqCutaway}
                       activeFloor={activeFloor}
+                      cameraPreset={hqCameraPreset}
+                      cameraTransitionNonce={hqCameraNonce}
+                      controlsRef={controlsRef}
                       floors={companyDash?.floors ?? []}
                       employees={allCompanyEmployees}
-                      selectedEmployeeId={selectedHqEmployee?.id ?? null}
+                      selectedEmployee={selectedHqEmployee}
                       onSelectFloor={(fl) => {
                         setActiveFloor(fl);
                         setSelectedHqEmployee(null);
+                        setHqCameraPreset("floor");
+                        setHqCameraNonce((n) => n + 1);
                       }}
                       onEnterFloor={(fl) => {
                         setActiveFloor(fl);
@@ -1025,6 +1060,8 @@ export function LivingWorldPage() {
                       onSelectEmployee={(emp) => {
                         setSelectedHqEmployee(emp);
                         setActiveFloor(emp.floor_number);
+                        setHqCameraPreset("employee");
+                        setHqCameraNonce((n) => n + 1);
                       }}
                       onOpenCommandCenter={() => enterBuildingMode("command")}
                     />
@@ -1191,28 +1228,30 @@ export function LivingWorldPage() {
                 />
 
                 <WorldPerfProbe onSample={viewSettings.showFps || showPerfHud ? setPerfSnap : undefined} />
-                <WorldCameraRig
-                  mode={cameraMode}
-                  selectedAgent={selectedAgent}
-                  selectedDistrict={selectedDistrict}
-                  locations={world?.locations ?? []}
-                  agentPositionsRef={agentPositionsRef}
-                  agentYawsRef={agentYawsRef}
-                  controlsRef={controlsRef}
-                  distanceScale={viewSettings.cameraDistance}
-                  fov={viewSettings.fov}
-                  smoothing={viewSettings.cameraSmoothing}
-                  visitorPosRef={visitorPosRef}
-                  visitorYawRef={visitorYawRef}
-                  isExterior={sceneMode === "exterior"}
-                />
+                {worldMode !== "hq" && worldMode !== "command" && (
+                  <WorldCameraRig
+                    mode={cameraMode}
+                    selectedAgent={selectedAgent}
+                    selectedDistrict={selectedDistrict}
+                    locations={world?.locations ?? []}
+                    agentPositionsRef={agentPositionsRef}
+                    agentYawsRef={agentYawsRef}
+                    controlsRef={controlsRef}
+                    distanceScale={viewSettings.cameraDistance}
+                    fov={viewSettings.fov}
+                    smoothing={viewSettings.cameraSmoothing}
+                    visitorPosRef={visitorPosRef}
+                    visitorYawRef={visitorYawRef}
+                    isExterior={sceneMode === "exterior"}
+                  />
+                )}
                 <OrbitControls
                   ref={controlsRef}
                   enableDamping
                   dampingFactor={0.07}
                   maxPolarAngle={Math.PI / 2 - 0.05}
                   minPolarAngle={0.14}
-                  maxDistance={46}
+                  maxDistance={worldMode === "hq" ? 135 : 46}
                   minDistance={1.5}
                 />
               </Canvas>
