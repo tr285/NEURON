@@ -3,7 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
-import type { CompanyEmployee, CompanyFloor } from "../../lib/api";
+import type { CompanyDashboard, CompanyEmployee, CompanyFloor } from "../../lib/api";
 import type { WorldQuality } from "./AgentCharacter3D";
 import {
   buildWingFloorPlan,
@@ -14,6 +14,7 @@ import {
 import { HQLandscaping } from "./hqLandscaping";
 import { createArchitecturalTextures } from "./hqMaterials";
 import { HQOfficeFurnishing } from "./hqOfficeFurnishing";
+import { HQTechLabs } from "./hqTechLabs";
 
 export type HQCameraPreset =
   | "full_overview"
@@ -21,7 +22,12 @@ export type HQCameraPreset =
   | "atrium"
   | "upper_floor"
   | "exterior_campus"
-  | "employee";
+  | "employee"
+  | "ai_lab"
+  | "robotics_lab"
+  | "innovation"
+  | "exec_boardroom"
+  | "ops_center";
 
 export interface FuturisticHQ3DProps {
   quality: WorldQuality | "ultra";
@@ -33,12 +39,14 @@ export interface FuturisticHQ3DProps {
   cameraPreset: HQCameraPreset;
   cameraTransitionNonce: number;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  dashboard: CompanyDashboard | null;
   floors: CompanyFloor[];
   employees: CompanyEmployee[];
   selectedEmployee: CompanyEmployee | null;
   onSelectFloor: (floorNumber: number) => void;
   onEnterFloor: (floorNumber: number) => void;
   onSelectEmployee: (emp: CompanyEmployee) => void;
+  onFocusPreset: (preset: HQCameraPreset, floor?: number) => void;
   onOpenCommandCenter: () => void;
 }
 
@@ -119,6 +127,26 @@ function HQCameraTransitioner({
     } else if (preset === "upper_floor") {
       desiredPos.current.set(20, floorY + 7.2, 42);
       desiredTarget.current.set(0, floorY, -2);
+    } else if (preset === "ai_lab") {
+      const y = 8 * HQ_FLOOR_HEIGHT + 2.2;
+      desiredPos.current.set(0, y + 4.5, 4);
+      desiredTarget.current.set(0, y, -14.2);
+    } else if (preset === "robotics_lab") {
+      const y = 9 * HQ_FLOOR_HEIGHT + 2.2;
+      desiredPos.current.set(10, y + 4.5, 22);
+      desiredTarget.current.set(22.5, y, 10.5);
+    } else if (preset === "innovation") {
+      const y = 6 * HQ_FLOOR_HEIGHT + 2.2;
+      desiredPos.current.set(-10, y + 4.5, 22);
+      desiredTarget.current.set(-22.5, y, 10.5);
+    } else if (preset === "exec_boardroom") {
+      const y = 10 * HQ_FLOOR_HEIGHT + 2.2;
+      desiredPos.current.set(0, y + 5.5, 29);
+      desiredTarget.current.set(0, y, 12.2);
+    } else if (preset === "ops_center") {
+      const y = 5 * HQ_FLOOR_HEIGHT + 2.2;
+      desiredPos.current.set(0, y + 4.5, 4);
+      desiredTarget.current.set(0, y, -14.2);
     } else if (preset === "employee" && selectedEmployee) {
       const sameFloor = employees.filter((e) => e.floor_number === selectedEmployee.floor_number);
       const idx = Math.max(0, sameFloor.findIndex((e) => e.id === selectedEmployee.id));
@@ -165,17 +193,20 @@ export function FuturisticHQ3D({
   cameraPreset,
   cameraTransitionNonce,
   controlsRef,
+  dashboard,
   floors,
   employees,
   selectedEmployee,
   onSelectFloor,
   onEnterFloor,
   onSelectEmployee,
+  onFocusPreset,
   onOpenCommandCenter,
 }: FuturisticHQ3DProps) {
   const elevatorLeftRef = useRef<THREE.Group>(null);
   const elevatorRightRef = useRef<THREE.Group>(null);
   const southGlassRef = useRef<THREE.Mesh>(null);
+  const atriumWaterRef = useRef<THREE.Mesh>(null);
   const mullionsRef = useRef<THREE.InstancedMesh>(null);
   const stairsRef = useRef<THREE.InstancedMesh>(null);
 
@@ -276,6 +307,10 @@ export function FuturisticHQ3D({
     }
     if (elevatorRightRef.current) {
       elevatorRightRef.current.position.y = 2.4 + ((Math.cos(t * 0.18 + 1.1) + 1) * 0.5) * (10 * HQ_FLOOR_HEIGHT - 2);
+    }
+    if (atriumWaterRef.current) {
+      const mat = atriumWaterRef.current.material as THREE.MeshPhysicalMaterial;
+      mat.roughness = 0.06 + Math.sin(t * 1.4) * 0.025;
     }
   });
 
@@ -474,8 +509,34 @@ export function FuturisticHQ3D({
               <meshPhysicalMaterial color="#e6f5ff" transparent opacity={0.28} roughness={0.05} depthWrite={false} />
             </mesh>
           ))}
+          {/* Hanging Atrium Greenery Cascading from Skybridges */}
+          {[-7.5, -2.5, 2.5, 7.5].map((vx, vi) => (
+            <mesh key={`vine-${vi}`} position={[vx, -0.75, i % 2 === 0 ? 1.55 : -1.55]}>
+              <boxGeometry args={[1.6, 1.15, 0.18]} />
+              <meshStandardMaterial color={vi % 2 === 0 ? "#3f8d58" : "#4ea168"} roughness={0.86} />
+            </mesh>
+          ))}
         </group>
       ))}
+
+      {/* Central Ground-Floor Atrium Reflecting Water Feature & Stepping Stone Bridge */}
+      <group position={[0, 0.3, 3.8]}>
+        <mesh ref={atriumWaterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+          <planeGeometry args={[5.4, 11.5]} />
+          <meshPhysicalMaterial
+            color={isNight ? "#0d2b45" : "#7ac7e3"}
+            roughness={0.07}
+            metalness={0.18}
+            clearcoat={0.95}
+          />
+        </mesh>
+        {[-3.2, 0, 3.2].map((sz, si) => (
+          <mesh key={`stone-${si}`} position={[0, 0.06, sz]}>
+            <boxGeometry args={[3.4, 0.08, 1.15]} />
+            <meshStandardMaterial map={textures.stoneMap} roughness={0.62} />
+          </mesh>
+        ))}
+      </group>
 
       {/* Dual Panoramic Glass Elevators */}
       {[-4.2, 4.2].map((ex, i) => (
@@ -520,6 +581,18 @@ export function FuturisticHQ3D({
           </group>
         ))}
       </group>
+
+      {/* Five Specialized Futuristic Technology Laboratories (F5 Ops, F6 Innovation, F8 AI, F9 Robotics, F10 Boardroom) */}
+      <HQTechLabs
+        animateEnvironment={animateEnvironment}
+        reducedMotion={reducedMotion}
+        dashboard={dashboard}
+        activeZone={cameraPreset}
+        onFocusZone={(zone) => {
+          const flMap = { ai_lab: 8, robotics_lab: 9, innovation: 6, exec_boardroom: 10, ops_center: 5 };
+          onFocusPreset(zone, flMap[zone]);
+        }}
+      />
 
       {/* GPU-Instanced Realistic Multi-Branch Trees, Benches, Planters & Campus Skyline (5 draw calls) */}
       <HQLandscaping isNight={isNight} castShadow={castShadow} />

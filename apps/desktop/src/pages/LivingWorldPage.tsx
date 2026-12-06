@@ -739,33 +739,60 @@ export function LivingWorldPage() {
               >
                 {hqCutaway ? "Open Atrium" : "Closed Glass"}
               </button>
-              <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
-                {(
-                  [
-                    { id: "full_overview", label: "Full View" },
-                    { id: "three_quarter", label: "3/4 View" },
-                    { id: "atrium", label: "Atrium" },
-                    { id: "upper_floor", label: `F${activeFloor}` },
-                    { id: "exterior_campus", label: "Exterior" },
-                  ] as const
-                ).map((cam) => (
-                  <button
-                    key={cam.id}
-                    type="button"
-                    onClick={() => {
-                      setHqCameraPreset(cam.id);
-                      setHqCameraNonce((n) => n + 1);
-                    }}
-                    className={`rounded px-1.5 py-0.5 font-medium transition ${
-                      hqCameraPreset === cam.id
-                        ? "bg-cyan-500/25 text-cyan-200"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {cam.label}
-                  </button>
-                ))}
-              </div>
+              <select
+                value={
+                  ["full_overview", "three_quarter", "atrium", "upper_floor", "exterior_campus"].includes(hqCameraPreset)
+                    ? hqCameraPreset
+                    : "full_overview"
+                }
+                onChange={(e) => {
+                  setHqCameraPreset(e.target.value as HQCameraPreset);
+                  setHqCameraNonce((n) => n + 1);
+                }}
+                className="rounded-md border border-zinc-700 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-cyan-200"
+                title="World Camera Presets"
+              >
+                <option value="full_overview">Camera: Full HQ</option>
+                <option value="three_quarter">Camera: 3/4 View</option>
+                <option value="atrium">Camera: Central Atrium</option>
+                <option value="upper_floor">Camera: Floor {activeFloor}</option>
+                <option value="exterior_campus">Camera: Exterior Park</option>
+              </select>
+              <select
+                value={
+                  ["ai_lab", "robotics_lab", "innovation", "exec_boardroom", "ops_center"].includes(hqCameraPreset)
+                    ? hqCameraPreset
+                    : ""
+                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "command") {
+                    enterBuildingMode("command");
+                    return;
+                  }
+                  if (!v) return;
+                  const flMap: Record<string, number> = {
+                    ai_lab: 8,
+                    robotics_lab: 9,
+                    innovation: 6,
+                    exec_boardroom: 10,
+                    ops_center: 5,
+                  };
+                  if (flMap[v] !== undefined) setActiveFloor(flMap[v]);
+                  setHqCameraPreset(v as HQCameraPreset);
+                  setHqCameraNonce((n) => n + 1);
+                }}
+                className="rounded-md border border-indigo-500/40 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-indigo-200"
+                title="Jump directly to Technology Laboratories & Executive Spaces"
+              >
+                <option value="">Tech Labs…</option>
+                <option value="ai_lab">F8 · AI Research Lab</option>
+                <option value="robotics_lab">F9 · Robotics Lab</option>
+                <option value="innovation">F6 · Innovation Center</option>
+                <option value="ops_center">F5 · Digital Ops Center</option>
+                <option value="exec_boardroom">F10 · Executive Boardroom</option>
+                <option value="command">Neural Command Center</option>
+              </select>
             </>
           )}
           <button
@@ -1050,9 +1077,15 @@ export function LivingWorldPage() {
                       cameraPreset={hqCameraPreset}
                       cameraTransitionNonce={hqCameraNonce}
                       controlsRef={controlsRef}
+                      dashboard={companyDash}
                       floors={companyDash?.floors ?? []}
                       employees={allCompanyEmployees}
                       selectedEmployee={selectedHqEmployee}
+                      onFocusPreset={(preset, fl) => {
+                        if (typeof fl === "number") setActiveFloor(fl);
+                        setHqCameraPreset(preset);
+                        setHqCameraNonce((n) => n + 1);
+                      }}
                       onSelectFloor={(fl) => {
                         setActiveFloor(fl);
                         setSelectedHqEmployee(null);
