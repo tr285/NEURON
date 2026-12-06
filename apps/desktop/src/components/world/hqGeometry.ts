@@ -3,168 +3,236 @@ import * as THREE from "three";
 export const HQ_FLOOR_HEIGHT = 4.4;
 export const HQ_TOTAL_FLOORS = 11; // Floors 0..10
 
-/**
- * Generates an organic, sculptural architectural contour using harmonic wave modulation
- * so every floor has a distinct sweeping silhouette (inspired by contemporary parametric HQ design)
- * rather than identical stacked circular plates.
- */
-function sampleOrganicContour(
-  rx: number,
-  rz: number,
-  floorIndex: number,
-  segments: number,
-  isAtriumHole: boolean
-): THREE.Vector2[] {
-  const pts: THREE.Vector2[] = [];
-  const phase = floorIndex * 0.42;
-  const wave2 = isAtriumHole ? 0.08 : 0.095;
-  const wave3 = isAtriumHole ? 0.055 : 0.065;
-  // Subtle sculptural twist & taper as the building rises
-  const heightTaper = isAtriumHole
-    ? 1.0 + Math.sin((floorIndex / 10) * Math.PI) * 0.12
-    : 1.0 - floorIndex * 0.012 + Math.sin((floorIndex / 10) * Math.PI) * 0.05;
-
-  for (let i = 0; i < segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    const mod =
-      1.0 +
-      Math.sin(a * 2 + phase) * wave2 +
-      Math.cos(a * 3 - phase * 0.7) * wave3;
-    const x = Math.cos(a) * rx * heightTaper * mod;
-    const z = Math.sin(a) * rz * heightTaper * mod;
-    pts.push(new THREE.Vector2(x, z));
-  }
-  return pts;
-}
-
-export interface FloorGeometrySet {
+export interface WingFloorPlan {
+  floorIndex: number;
   slabGeo: THREE.ExtrudeGeometry;
-  woodSoffitGeo: THREE.ExtrudeGeometry;
+  woodCeilingGeo: THREE.ExtrudeGeometry;
   balustradeGeo: THREE.ExtrudeGeometry;
-  facadeRibbonGeo: THREE.ExtrudeGeometry;
-  outerRadiusX: number;
-  outerRadiusZ: number;
-  atriumRadiusX: number;
-  atriumRadiusZ: number;
+  westEdgeX: number;
+  eastEdgeX: number;
+  frontZ: number;
+  backZ: number;
+  atriumHalfWidth: number;
+  hasSkyGardenWest: boolean;
+  hasSkyGardenEast: boolean;
 }
 
 /**
- * Builds distinct organic architectural geometry for a single floor (0..10):
- * - White sculptural composite floor slab with open central atrium void (Floors 1..10)
- * - Warm oak-wood soffit accent band along the curved atrium balcony
- * - Clear architectural glass balustrade around the atrium edge
- * - Sculptural white cantilevered facade ribbon wrapping the exterior perimeter
+ * Generates a NON-CYLINDRICAL, organic U-shaped / twin-wing sculptural architectural floor plate:
+ * - Two bold asymmetric wings (West Wing & East Wing) connected by a sweeping curved North Spine
+ * - Massive wide-open South-facing central cathedral atrium canyon
+ * - Distinct floor-by-floor cantilevers, terraced setbacks, and asymmetric curved balconies
+ *   (ZERO circular discs, ZERO repetitive rings!)
  */
-export function buildOrganicFloorGeometry(floorIndex: number): FloorGeometrySet {
-  const outerRx = floorIndex === 0 ? 31.0 : 28.5;
-  const outerRz = floorIndex === 0 ? 23.0 : 21.0;
-  const atriumRx = floorIndex === 0 ? 0 : 12.2 + Math.sin(floorIndex * 0.55) * 1.1;
-  const atriumRz = floorIndex === 0 ? 0 : 8.6 + Math.cos(floorIndex * 0.55) * 0.85;
+export function buildWingFloorPlan(floorIndex: number): WingFloorPlan {
+  // Architectural massing variation across podium (0-3), mid-rise (4-6), upper (7-9), crown (10)
+  const isGround = floorIndex === 0;
+  const isCrown = floorIndex === 10;
 
-  const segments = 64;
-  const outerPts = sampleOrganicContour(outerRx, outerRz, floorIndex, segments, false);
-  const outerShape = new THREE.Shape(outerPts);
+  // Asymmetric cantilever offsets per floor so every floor has a unique sculptural silhouette
+  const westCantilever = Math.sin(floorIndex * 0.72) * 3.4 + (floorIndex <= 3 ? 2.8 : floorIndex <= 6 ? 1.2 : -1.4);
+  const eastCantilever = Math.cos(floorIndex * 0.68) * 3.2 + (floorIndex <= 3 ? 2.4 : floorIndex <= 6 ? -0.6 : 1.0);
+  const frontProjectionWest = 18.5 + Math.sin(floorIndex * 0.65) * 3.8 - floorIndex * 0.35;
+  const frontProjectionEast = 17.0 + Math.cos(floorIndex * 0.62) * 3.6 - floorIndex * 0.3;
+  const backZ = -19.5 - Math.sin((floorIndex / 10) * Math.PI) * 2.5;
+  const westEdgeX = -32.0 - westCantilever;
+  const eastEdgeX = 32.0 + eastCantilever;
+  const atriumHalfWidth = isGround ? 0 : 10.5 + Math.sin(floorIndex * 0.52) * 1.8;
+  const spineDepthZ = -6.5 + Math.cos(floorIndex * 0.58) * 1.6;
 
-  if (floorIndex > 0) {
-    const holePts = sampleOrganicContour(atriumRx, atriumRz, floorIndex, segments, true).reverse();
-    const hole = new THREE.Path(holePts);
-    outerShape.holes.push(hole);
+  const shape = new THREE.Shape();
+
+  if (isGround) {
+    // Ground Floor: Monumental sweeping travertine podium uniting both wings & grand lobby
+    shape.moveTo(westEdgeX, frontProjectionWest);
+    shape.bezierCurveTo(westEdgeX - 2, 0, westEdgeX + 2, backZ + 4, westEdgeX + 6, backZ);
+    shape.bezierCurveTo(-12, backZ - 3.5, 12, backZ - 3.5, eastEdgeX - 6, backZ);
+    shape.bezierCurveTo(eastEdgeX - 2, backZ + 4, eastEdgeX + 2, 0, eastEdgeX, frontProjectionEast);
+    shape.bezierCurveTo(16, frontProjectionEast + 3.5, -16, frontProjectionWest + 3.5, westEdgeX, frontProjectionWest);
+  } else if (isCrown) {
+    // Floor 10 Executive Crown: Sweeping full-span sky-pavilion uniting both wings with central skylight oculus
+    shape.moveTo(westEdgeX + 2, frontProjectionWest - 2);
+    shape.bezierCurveTo(westEdgeX - 1, 0, westEdgeX + 2, backZ + 3, westEdgeX + 7, backZ);
+    shape.bezierCurveTo(-10, backZ - 3, 10, backZ - 3, eastEdgeX - 7, backZ);
+    shape.bezierCurveTo(eastEdgeX - 2, backZ + 3, eastEdgeX + 1, 0, eastEdgeX - 2, frontProjectionEast - 2);
+    shape.bezierCurveTo(14, frontProjectionEast + 2, -14, frontProjectionWest + 2, westEdgeX + 2, frontProjectionWest - 2);
+
+    // Sculptural asymmetric atrium oculus opening in the Executive Crown
+    const hole = new THREE.Path();
+    hole.moveTo(-10.5, 5.5);
+    hole.bezierCurveTo(-11.5, -2.5, -6.5, -7.5, 0, -7.2);
+    hole.bezierCurveTo(7.5, -7.0, 11.5, -1.5, 10.0, 5.2);
+    hole.bezierCurveTo(8.5, 9.5, -8.5, 9.5, -10.5, 5.5);
+    shape.holes.push(hole);
+  } else {
+    // Floors 1..9: Sweeping Asymmetric U-Wing Sculpture framing an open South-facing Grand Canyon Atrium
+    const wIn = -atriumHalfWidth + Math.sin(floorIndex * 0.9) * 1.4;
+    const eIn = atriumHalfWidth + Math.cos(floorIndex * 0.85) * 1.4;
+
+    // Start at West Wing South-Inner balcony tip
+    shape.moveTo(wIn, frontProjectionWest - 1.5);
+    // Curve out to West Wing South-Outer prow
+    shape.bezierCurveTo(
+      wIn - 6,
+      frontProjectionWest + 2.2,
+      westEdgeX + 5,
+      frontProjectionWest + 2.5,
+      westEdgeX,
+      frontProjectionWest - 2.0
+    );
+    // Sweep along sculptural West exterior facade
+    shape.bezierCurveTo(
+      westEdgeX - 2.4,
+      2.0,
+      westEdgeX - 0.8,
+      backZ + 6,
+      westEdgeX + 6.5,
+      backZ
+    );
+    // Sweep across North Spine back curve
+    shape.bezierCurveTo(
+      -10,
+      backZ - 3.2,
+      10,
+      backZ - 3.2,
+      eastEdgeX - 6.5,
+      backZ
+    );
+    // Sweep along sculptural East exterior facade
+    shape.bezierCurveTo(
+      eastEdgeX + 0.8,
+      backZ + 6,
+      eastEdgeX + 2.4,
+      2.0,
+      eastEdgeX,
+      frontProjectionEast - 2.0
+    );
+    // Curve inward to East Wing South-Inner balcony tip
+    shape.bezierCurveTo(
+      eastEdgeX - 5,
+      frontProjectionEast + 2.5,
+      eIn + 6,
+      frontProjectionEast + 2.2,
+      eIn,
+      frontProjectionEast - 1.5
+    );
+    // Organic curved inner East atrium balcony edge
+    shape.bezierCurveTo(
+      eIn - 1.8,
+      6.0,
+      eIn + 1.2,
+      spineDepthZ + 4.5,
+      eIn - 2.5,
+      spineDepthZ
+    );
+    // Sweeping North Atrium Balcony Curve overlooking the canyon
+    shape.bezierCurveTo(
+      4.5,
+      spineDepthZ - 2.6,
+      -4.5,
+      spineDepthZ - 2.6,
+      wIn + 2.5,
+      spineDepthZ
+    );
+    // Organic curved inner West atrium balcony edge back to start
+    shape.bezierCurveTo(
+      wIn - 1.2,
+      spineDepthZ + 4.5,
+      wIn + 1.8,
+      6.0,
+      wIn,
+      frontProjectionWest - 1.5
+    );
   }
 
-  const slabGeo = new THREE.ExtrudeGeometry(outerShape, {
-    depth: 0.46,
+  const slabGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.42,
     bevelEnabled: true,
     bevelThickness: 0.08,
-    bevelSize: 0.08,
+    bevelSize: 0.1,
     bevelSegments: 2,
-    curveSegments: 32,
+    curveSegments: 28,
   });
   slabGeo.rotateX(Math.PI / 2);
 
-  // Warm oak wood balcony soffit band bordering the atrium
-  const woodOuterPts = sampleOrganicContour(
-    floorIndex === 0 ? outerRx : atriumRx + 1.85,
-    floorIndex === 0 ? outerRz : atriumRz + 1.55,
-    floorIndex,
-    segments,
-    floorIndex > 0
-  );
-  const woodShape = new THREE.Shape(woodOuterPts);
-  if (floorIndex > 0) {
-    const woodHolePts = sampleOrganicContour(atriumRx - 0.05, atriumRz - 0.05, floorIndex, segments, true).reverse();
-    woodShape.holes.push(new THREE.Path(woodHolePts));
-  }
-  const woodSoffitGeo = new THREE.ExtrudeGeometry(woodShape, {
-    depth: 0.22,
+  // Warm oak-wood architectural ceiling soffit (slightly inset beneath the white sculptural slab)
+  const woodCeilingGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.14,
     bevelEnabled: false,
+    curveSegments: 24,
   });
-  woodSoffitGeo.rotateX(Math.PI / 2);
+  woodCeilingGeo.rotateX(Math.PI / 2);
 
-  // Clear glass balustrade rising from the atrium balcony edge
-  const railOuterPts = sampleOrganicContour(
-    floorIndex === 0 ? 1 : atriumRx + 0.12,
-    floorIndex === 0 ? 1 : atriumRz + 0.12,
-    floorIndex,
-    segments,
-    true
-  );
-  const railShape = new THREE.Shape(railOuterPts);
-  if (floorIndex > 0) {
-    const railHolePts = sampleOrganicContour(atriumRx - 0.02, atriumRz - 0.02, floorIndex, segments, true).reverse();
-    railShape.holes.push(new THREE.Path(railHolePts));
-  }
-  const balustradeGeo = new THREE.ExtrudeGeometry(railShape, {
-    depth: 1.08,
+  // Thin perimeter glass balustrade following the organic atrium canyon edge
+  const balustradeGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 1.05,
     bevelEnabled: false,
+    curveSegments: 24,
   });
   balustradeGeo.rotateX(Math.PI / 2);
 
-  // Sculptural white exterior facade band (continuous sweeping parapet ribbon)
-  const ribbonOuterPts = sampleOrganicContour(outerRx + 0.55, outerRz + 0.55, floorIndex, segments, false);
-  const ribbonShape = new THREE.Shape(ribbonOuterPts);
-  const ribbonHolePts = sampleOrganicContour(outerRx - 0.25, outerRz - 0.25, floorIndex, segments, false).reverse();
-  ribbonShape.holes.push(new THREE.Path(ribbonHolePts));
-  const facadeRibbonGeo = new THREE.ExtrudeGeometry(ribbonShape, {
-    depth: 0.92,
-    bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize: 0.06,
-    bevelSegments: 2,
-  });
-  facadeRibbonGeo.rotateX(Math.PI / 2);
-
   return {
+    floorIndex,
     slabGeo,
-    woodSoffitGeo,
+    woodCeilingGeo,
     balustradeGeo,
-    facadeRibbonGeo,
-    outerRadiusX: outerRx,
-    outerRadiusZ: outerRz,
-    atriumRadiusX: atriumRx,
-    atriumRadiusZ: atriumRz,
+    westEdgeX,
+    eastEdgeX,
+    frontZ: Math.max(frontProjectionWest, frontProjectionEast),
+    backZ,
+    atriumHalfWidth,
+    hasSkyGardenWest: floorIndex === 3 || floorIndex === 6 || floorIndex === 9,
+    hasSkyGardenEast: floorIndex === 2 || floorIndex === 5 || floorIndex === 8,
   };
 }
 
 /**
- * Computes a deterministic workstation position & facing yaw along the organic floor gallery
- * between the atrium rim and the exterior curtain wall.
+ * Places each of the 120 employees in realistic, structured architectural office bays
+ * across the West Wing, East Wing, and North Spine of their registered floor (NOT on a circle!).
  */
-export function computeWorkstationTransform(
+export function computeWingWorkstation(
   floorIndex: number,
   slotIndex: number,
   totalOnFloor: number
-): { x: number; y: number; z: number; yaw: number } {
+): { x: number; y: number; z: number; yaw: number; wing: "west" | "east" | "north" } {
+  const y = floorIndex * HQ_FLOOR_HEIGHT + 0.46;
+
+  if (floorIndex === 0) {
+    // Ground Floor: Reception & Welcome Specialists arranged in West & East lobby pavilions
+    const side = slotIndex % 2 === 0 ? -1 : 1;
+    const row = Math.floor(slotIndex / 2);
+    const x = side * (14.5 + (row % 2) * 5.2);
+    const z = 8.5 - row * 3.8;
+    return { x, y, z, yaw: side < 0 ? Math.PI / 2 : -Math.PI / 2, wing: side < 0 ? "west" : "east" };
+  }
+
+  // Floors 1..10: Split cleanly into West Wing (40%), East Wing (40%), and North Spine (20%)
   const count = Math.max(totalOnFloor, 1);
-  // Leave a clean sightline opening on the front atrium side for Ground Floor reception
-  const angleOffset = floorIndex * 0.42 + (floorIndex === 0 ? 0.35 : 0.15);
-  const a = (slotIndex / count) * Math.PI * 2 + angleOffset;
-  const lane = slotIndex % 2;
-  const rx = floorIndex === 0 ? 11.0 + lane * 6.5 : 17.6 + lane * 4.4;
-  const rz = floorIndex === 0 ? 7.8 + lane * 4.6 : 12.8 + lane * 3.3;
-  const x = Math.cos(a) * rx;
-  const z = Math.sin(a) * rz;
-  const y = floorIndex * HQ_FLOOR_HEIGHT + 0.48;
-  // Face inward toward the sunlit atrium / monitor
-  const yaw = Math.atan2(-x, -z);
-  return { x, y, z, yaw };
+  const westSlots = Math.max(1, Math.floor(count * 0.4));
+  const eastSlots = Math.max(1, Math.floor(count * 0.4));
+
+  if (slotIndex < westSlots) {
+    // Structured 2-column office desk bay in West Wing overlooking the atrium
+    const col = slotIndex % 2;
+    const row = Math.floor(slotIndex / 2);
+    const x = -16.5 - col * 5.8;
+    const z = 9.5 - row * 5.2;
+    return { x, y, z, yaw: Math.PI / 2, wing: "west" };
+  }
+
+  if (slotIndex < westSlots + eastSlots) {
+    // Structured 2-column office desk bay in East Wing overlooking the atrium
+    const localIdx = slotIndex - westSlots;
+    const col = localIdx % 2;
+    const row = Math.floor(localIdx / 2);
+    const x = 16.5 + col * 5.8;
+    const z = 9.5 - row * 5.2;
+    return { x, y, z, yaw: -Math.PI / 2, wing: "east" };
+  }
+
+  // North Spine overlooking the Grand Canyon Atrium (facing South into the sunlight)
+  const northIdx = slotIndex - (westSlots + eastSlots);
+  const northCount = Math.max(1, count - westSlots - eastSlots);
+  const spread = (northIdx - (northCount - 1) / 2) * 5.4;
+  return { x: spread, y, z: -13.2, yaw: 0, wing: "north" };
 }

@@ -745,6 +745,7 @@ export function LivingWorldPage() {
                     { id: "hq_overview", label: "Overview" },
                     { id: "atrium", label: "Atrium" },
                     { id: "floor", label: `F${activeFloor}` },
+                    { id: "exterior_campus", label: "Exterior" },
                   ] as const
                 ).map((cam) => (
                   <button
@@ -961,7 +962,7 @@ export function LivingWorldPage() {
                   toneMapping: THREE.ACESFilmicToneMapping,
                   toneMappingExposure: worldMode === "hq" && isDay ? 1.15 : worldMode === "command" ? 1.05 : isDay ? 1.08 : 1.02,
                 }}
-                camera={{ position: worldMode === "hq" ? [46, 28, 54] : [0, 17, 26], fov: viewSettings.fov }}
+                camera={{ position: worldMode === "hq" ? [52, 34, 72] : [0, 17, 26], fov: viewSettings.fov }}
               >
                 <color
                   attach="background"
@@ -1251,7 +1252,7 @@ export function LivingWorldPage() {
                   dampingFactor={0.07}
                   maxPolarAngle={Math.PI / 2 - 0.05}
                   minPolarAngle={0.14}
-                  maxDistance={worldMode === "hq" ? 135 : 46}
+                  maxDistance={worldMode === "hq" ? 175 : 46}
                   minDistance={1.5}
                 />
               </Canvas>
