@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer, OrbitControls, Stars } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -37,10 +37,14 @@ import {
   resumeWorldSimulation,
   syncLabDigitalTwin,
   updateWorldSettings,
+  fetchCompanyDashboard,
+  fetchCompanyEmployees,
   fetchCompanyFloorDetail,
   pauseCompanyEmployee,
   resumeCompanyEmployee,
   speakCompanyVoice,
+  trainCompanyEmployee,
+  type CompanyDashboard,
   type CompanyEmployee,
   type CompanyFloor,
 } from "../lib/api";
@@ -69,6 +73,19 @@ import type { CharacterBehaviourController } from "../components/world/character
 import { resolveCharacterProfile } from "../components/world/characterCatalog120";
 import { LabEnvironment3D } from "../components/world/LabEnvironment3D";
 import { BuildingExterior3D } from "../components/world/BuildingExterior3D";
+import type { CommandModuleId } from "../components/world/NeuralCommandCenter3D";
+import {
+  CINEMATIC_TOUR_STOPS,
+  CinematicTourOverlay,
+  WebGLFallbackView,
+} from "../components/world/CinematicTourOverlay";
+
+const FuturisticHQ3D = lazy(() =>
+  import("../components/world/FuturisticHQ3D").then((m) => ({ default: m.FuturisticHQ3D }))
+);
+const NeuralCommandCenter3D = lazy(() =>
+  import("../components/world/NeuralCommandCenter3D").then((m) => ({ default: m.NeuralCommandCenter3D }))
+);
 import {
   DEFAULT_VISITOR_APPEARANCE,
   VisitorCharacter3D,
@@ -145,8 +162,22 @@ export function LivingWorldPage() {
   const [floorInfo, setFloorInfo] = useState<CompanyFloor | null>(null);
   const [floorEmployees, setFloorEmployees] = useState<CompanyEmployee[]>([]);
   const [elevatorBanner, setElevatorBanner] = useState<string | null>(null);
-  const [worldMode, setWorldMode] = useState<"exterior" | "office" | "visitor">("office");
+  const [worldMode, setWorldMode] = useState<"hq" | "command" | "exterior" | "office" | "visitor">("hq");
   const [sceneMode, setSceneMode] = useState<"exterior" | "interior">("interior");
+  const [hqCutaway, setHqCutaway] = useState(false);
+  const [companyDash, setCompanyDash] = useState<CompanyDashboard | null>(null);
+  const [allCompanyEmployees, setAllCompanyEmployees] = useState<CompanyEmployee[]>([]);
+  const [selectedHqEmployee, setSelectedHqEmployee] = useState<CompanyEmployee | null>(null);
+  const [activeCommandModule, setActiveCommandModule] = useState<CommandModuleId>("orchestrator");
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tourPlaying, setTourPlaying] = useState(true);
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 768 : false));
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false
+  );
   const [viewSettings, setViewSettings] = useState<LivingWorldSettings>(() => loadLivingWorldSettings());
   const [previousSettings, setPreviousSettings] = useState<LivingWorldSettings>(() => loadLivingWorldSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -283,21 +314,81 @@ export function LivingWorldPage() {
     window.setTimeout(() => setElevatorBanner(null), 1600);
   };
 
-  const enterBuildingMode = (mode: "exterior" | "office" | "visitor") => {
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener("resize", onResize);
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const onMotion = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq?.addEventListener?.("change", onMotion);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      mq?.removeEventListener?.("change", onMotion);
+    };
+  }, []);
+
+  const loadCompanyWorldData = useCallback(async () => {
+    try {
+      const [dash, emps] = await Promise.all([
+        fetchCompanyDashboard(),
+        fetchCompanyEmployees({ limit: 120 }),
+      ]);
+      setCompanyDash(dash);
+      setAllCompanyEmployees(emps);
+    } catch {
+      // keep previous snapshot if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCompanyWorldData();
+    const id = window.setInterval(() => {
+      if (isVisible) void loadCompanyWorldData();
+    }, 12000);
+    return () => window.clearInterval(id);
+  }, [loadCompanyWorldData, isVisible]);
+
+  const enterBuildingMode = (mode: "hq" | "command" | "exterior" | "office" | "visitor") => {
     setWorldMode(mode);
     setVisitorPaused(false);
     setVisitorDialog(null);
-    if (mode === "exterior") {
+    setSelectedHqEmployee(null);
+    if (mode === "hq") {
+      setSceneMode("exterior");
+      setCameraMode("exterior_building");
+    } else if (mode === "command") {
+      setSceneMode("interior");
+      setCameraMode("overview");
+    } else if (mode === "exterior") {
       setSceneMode("exterior");
       setCameraMode("exterior_building");
     } else if (mode === "office") {
       setSceneMode("interior");
       setCameraMode("overview");
     } else {
-      // Visitor mode starts in current scene (or Ground Lobby if coming from office)
       setCameraMode(visitorFirstPerson ? "first_person_visitor" : "third_person_visitor");
     }
   };
+
+  const applyTourStep = useCallback((idx: number) => {
+    const clamped = ((idx % CINEMATIC_TOUR_STOPS.length) + CINEMATIC_TOUR_STOPS.length) % CINEMATIC_TOUR_STOPS.length;
+    setTourStep(clamped);
+    const stop = CINEMATIC_TOUR_STOPS[clamped];
+    if (!stop) return;
+    setWorldMode(stop.scene);
+    if (stop.scene === "hq") {
+      setSceneMode("exterior");
+      setHqCutaway(Boolean(stop.cutaway));
+      if (typeof stop.floor === "number") setActiveFloor(stop.floor);
+      setCameraMode("exterior_building");
+    } else if (stop.scene === "command") {
+      setSceneMode("interior");
+      setCameraMode("overview");
+    } else {
+      setSceneMode("interior");
+      if (typeof stop.floor === "number") setActiveFloor(stop.floor);
+      setCameraMode("overview");
+    }
+  }, []);
 
   const hqWorldAgents = useMemo<WorldAgent[]>(() => {
     if (!hqMode || floorEmployees.length === 0) return [];
@@ -607,8 +698,9 @@ export function LivingWorldPage() {
           <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
             {(
               [
-                { id: "exterior", label: "Exterior" },
-                { id: "office", label: "Living Office" },
+                { id: "hq", label: "11-Floor HQ" },
+                { id: "command", label: "Command Center" },
+                { id: "office", label: "Floor Interior" },
                 { id: "visitor", label: "Visitor Mode" },
               ] as const
             ).map((m) => (
@@ -620,6 +712,8 @@ export function LivingWorldPage() {
                   worldMode === m.id
                     ? m.id === "visitor"
                       ? "bg-emerald-500/25 text-emerald-200"
+                      : m.id === "command"
+                      ? "bg-blue-500/30 text-blue-200"
                       : "bg-cyan-500/25 text-cyan-200"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
@@ -628,6 +722,52 @@ export function LivingWorldPage() {
               </button>
             ))}
           </div>
+          {worldMode === "hq" && (
+            <button
+              type="button"
+              onClick={() => setHqCutaway((v) => !v)}
+              className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
+                hqCutaway
+                  ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                  : "border-zinc-700 bg-obsidian-950 text-zinc-300 hover:border-cyan-500/50"
+              }`}
+              title="Slice open front glass facade to inspect all 11 floors"
+            >
+              {hqCutaway ? "Cutaway: ON" : "Cutaway"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (tourActive) {
+                setTourActive(false);
+              } else {
+                setTourActive(true);
+                setTourPlaying(!reducedMotion);
+                applyTourStep(0);
+              }
+            }}
+            className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
+              tourActive
+                ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                : "border-zinc-700 bg-obsidian-950 text-zinc-300 hover:border-amber-400/50"
+            }`}
+            title="Start or exit the 0%–100% guided cinematic company tour"
+          >
+            {tourActive ? "Exit Tour" : "Guided Tour"}
+          </button>
+          <span
+            className={`rounded-md border px-2 py-1 font-mono text-[10px] font-semibold ${
+              companyDash
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+            }`}
+            title="LIVE = real FastAPI backend telemetry | SIMULATED = ambient 3D motion"
+          >
+            {companyDash
+              ? `LIVE · ${companyDash.employees.total} Staff (${companyDash.employees.active} Active)`
+              : "OFFLINE"}
+          </span>
           {worldMode === "visitor" && (
             <>
               <button
@@ -770,36 +910,51 @@ export function LivingWorldPage() {
           )}
 
           {!webglSupported ? (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-xs text-zinc-400">
-              <p className="font-semibold text-amber-300">WebGL Unavailable — 2D Fallback Active</p>
-              <p className="mt-1 max-w-md">
-                3D rendering is unavailable in this environment. Agent simulation, task dispatch, and live communications remain operational.
-              </p>
-            </div>
+            <WebGLFallbackView dashboard={companyDash} />
           ) : (
             <ErrorBoundary title="3D Living World Scene Recovery">
               <Canvas
-                shadows={viewSettings.shadowQuality !== "off"}
+                shadows={!isMobile && viewSettings.shadowQuality !== "off"}
                 dpr={
-                  viewSettings.quality === "low"
+                  isMobile
+                    ? [1, 1]
+                    : viewSettings.quality === "low"
                     ? [1, 1]
                     : viewSettings.quality === "medium"
                     ? [1, 1.25]
-                    : viewSettings.quality === "high"
-                    ? [1, 1.5]
-                    : [1, 2]
+                    : [1, 1.5]
                 }
                 frameloop={isVisible ? "always" : "demand"}
                 gl={{
-                  antialias: viewSettings.antiAliasing,
+                  antialias: !isMobile && viewSettings.antiAliasing,
                   powerPreference: "high-performance",
                   toneMapping: THREE.ACESFilmicToneMapping,
-                  toneMappingExposure: isDay ? 1.08 : 1.02,
+                  toneMappingExposure: worldMode === "hq" && isDay ? 1.15 : worldMode === "command" ? 1.05 : isDay ? 1.08 : 1.02,
                 }}
-                camera={{ position: [0, 17, 26], fov: viewSettings.fov }}
+                camera={{ position: worldMode === "hq" ? [46, 28, 54] : [0, 17, 26], fov: viewSettings.fov }}
               >
-                <color attach="background" args={[bgHex]} />
-                <fog attach="fog" args={[fogHex, viewSettings.drawDistance * 0.35, viewSettings.drawDistance]} />
+                <color
+                  attach="background"
+                  args={[
+                    worldMode === "command"
+                      ? "#080B12"
+                      : worldMode === "hq" && isDay
+                      ? "#dbeafe"
+                      : bgHex,
+                  ]}
+                />
+                <fog
+                  attach="fog"
+                  args={[
+                    worldMode === "command"
+                      ? "#080B12"
+                      : worldMode === "hq" && isDay
+                      ? "#dbeafe"
+                      : fogHex,
+                    worldMode === "hq" ? 75 : viewSettings.drawDistance * 0.35,
+                    worldMode === "hq" ? 210 : viewSettings.drawDistance,
+                  ]}
+                />
                 <hemisphereLight args={[skyColor, groundBounceColor, isDay ? 0.95 : 0.6]} />
                 <ambientLight intensity={(isDay ? 0.42 : 0.25) * viewSettings.indoorBrightness} />
                 <directionalLight
@@ -847,7 +1002,51 @@ export function LivingWorldPage() {
                   <Stars radius={58} depth={25} count={quality === "cinematic" ? 900 : 500} factor={2.2} fade speed={0.25} />
                 )}
 
-                {sceneMode === "exterior" ? (
+                {worldMode === "hq" ? (
+                  <Suspense fallback={null}>
+                    <FuturisticHQ3D
+                      quality={isMobile ? "low" : viewSettings.quality === "ultra" ? "ultra" : quality}
+                      timeOfDay={ambientPhase}
+                      animateEnvironment={viewSettings.environmentAnimations}
+                      reducedMotion={reducedMotion}
+                      cutaway={hqCutaway}
+                      activeFloor={activeFloor}
+                      floors={companyDash?.floors ?? []}
+                      employees={allCompanyEmployees}
+                      selectedEmployeeId={selectedHqEmployee?.id ?? null}
+                      onSelectFloor={(fl) => {
+                        setActiveFloor(fl);
+                        setSelectedHqEmployee(null);
+                      }}
+                      onEnterFloor={(fl) => {
+                        setActiveFloor(fl);
+                        enterBuildingMode("office");
+                      }}
+                      onSelectEmployee={(emp) => {
+                        setSelectedHqEmployee(emp);
+                        setActiveFloor(emp.floor_number);
+                      }}
+                      onOpenCommandCenter={() => enterBuildingMode("command")}
+                    />
+                  </Suspense>
+                ) : worldMode === "command" ? (
+                  <Suspense fallback={null}>
+                    <NeuralCommandCenter3D
+                      animateEnvironment={viewSettings.environmentAnimations}
+                      reducedMotion={reducedMotion}
+                      dashboard={companyDash}
+                      departments={companyDash?.departments ?? []}
+                      activeModule={activeCommandModule}
+                      onSelectModule={(mod) => setActiveCommandModule(mod)}
+                      onSelectDepartment={(dept) => {
+                        setActiveFloor(dept.floor_number);
+                        enterBuildingMode("hq");
+                        setHqCutaway(true);
+                      }}
+                      onReturnToHQ={() => enterBuildingMode("hq")}
+                    />
+                  </Suspense>
+                ) : sceneMode === "exterior" ? (
                   <BuildingExterior3D
                     quality={viewSettings.quality === "ultra" ? "ultra" : quality}
                     timeOfDay={ambientPhase}
@@ -1524,6 +1723,93 @@ export function LivingWorldPage() {
                 Done
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Guided Cinematic Tour Overlay (0% -> 100%) */}
+      <CinematicTourOverlay
+        active={tourActive}
+        stepIndex={tourStep}
+        playing={tourPlaying}
+        reducedMotion={reducedMotion}
+        dashboard={companyDash}
+        onSelectStep={applyTourStep}
+        onTogglePlay={() => setTourPlaying((p) => !p)}
+        onExit={() => setTourActive(false)}
+      />
+
+      {/* Selected 11-Floor HQ Employee Profile Card (Real Backend Data) */}
+      {worldMode === "hq" && selectedHqEmployee && (
+        <div className="pointer-events-auto absolute bottom-20 right-4 z-30 w-80 rounded-xl border border-cyan-400/35 bg-[#080B12]/92 p-4 text-xs text-[#F4F7FB] shadow-2xl backdrop-blur-md">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-mono text-[10px] text-cyan-300">
+                {selectedHqEmployee.employee_code} · FLOOR {selectedHqEmployee.floor_number}
+              </div>
+              <div className="font-['Space_Grotesk',sans-serif] text-sm font-semibold">
+                {selectedHqEmployee.name}
+              </div>
+              <div className="text-[11px] text-[#8A97A8]">
+                {selectedHqEmployee.role} · {selectedHqEmployee.department_name}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedHqEmployee(null)}
+              className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-[#101722] p-2 font-mono text-[10px]">
+            <div>
+              Status:{" "}
+              <span className="text-emerald-300">
+                {selectedHqEmployee.is_paused ? "paused" : selectedHqEmployee.status}
+              </span>
+            </div>
+            <div>Completed: {selectedHqEmployee.tasks_completed}</div>
+            <div>Workstation: {selectedHqEmployee.workstation_id}</div>
+            <div>Source: LIVE DB</div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFloor(selectedHqEmployee.floor_number);
+                enterBuildingMode("office");
+              }}
+              className="rounded-md bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-1 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/30"
+            >
+              Enter Floor {selectedHqEmployee.floor_number}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void trainCompanyEmployee(selectedHqEmployee.id, { use_llm: true, apply_playbook: true }).then((r) => {
+                  setElevatorBanner(`Trained ${r.name}: ${r.mastery_tier} (${r.score}/100)`);
+                  window.setTimeout(() => setElevatorBanner(null), 2800);
+                  void loadCompanyWorldData();
+                });
+              }}
+              className="rounded-md bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+            >
+              Train Agent
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void speakCompanyVoice(
+                  selectedHqEmployee.id,
+                  `Hello, I am ${selectedHqEmployee.name}, ${selectedHqEmployee.role} on Floor ${selectedHqEmployee.floor_number}.`,
+                  "agent_conversation"
+                )
+              }
+              className="rounded-md border border-white/15 bg-[#101722] px-2.5 py-1 text-[10px] text-slate-200 hover:border-cyan-400/50"
+            >
+              Voice
+            </button>
           </div>
         </div>
       )}
