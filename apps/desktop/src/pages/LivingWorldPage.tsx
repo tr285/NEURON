@@ -166,7 +166,7 @@ export function LivingWorldPage() {
   const [worldMode, setWorldMode] = useState<"hq" | "command" | "exterior" | "office" | "visitor">("hq");
   const [sceneMode, setSceneMode] = useState<"exterior" | "interior">("interior");
   const [hqCutaway, setHqCutaway] = useState(true);
-  const [hqCameraPreset, setHqCameraPreset] = useState<HQCameraPreset>("hq_overview");
+  const [hqCameraPreset, setHqCameraPreset] = useState<HQCameraPreset>("full_overview");
   const [hqCameraNonce, setHqCameraNonce] = useState(0);
   const [companyDash, setCompanyDash] = useState<CompanyDashboard | null>(null);
   const [allCompanyEmployees, setAllCompanyEmployees] = useState<CompanyEmployee[]>([]);
@@ -742,9 +742,10 @@ export function LivingWorldPage() {
               <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-obsidian-950 p-0.5 text-[10px]">
                 {(
                   [
-                    { id: "hq_overview", label: "Overview" },
+                    { id: "full_overview", label: "Full View" },
+                    { id: "three_quarter", label: "3/4 View" },
                     { id: "atrium", label: "Atrium" },
-                    { id: "floor", label: `F${activeFloor}` },
+                    { id: "upper_floor", label: `F${activeFloor}` },
                     { id: "exterior_campus", label: "Exterior" },
                   ] as const
                 ).map((cam) => (
@@ -962,7 +963,7 @@ export function LivingWorldPage() {
                   toneMapping: THREE.ACESFilmicToneMapping,
                   toneMappingExposure: worldMode === "hq" && isDay ? 1.15 : worldMode === "command" ? 1.05 : isDay ? 1.08 : 1.02,
                 }}
-                camera={{ position: worldMode === "hq" ? [52, 34, 72] : [0, 17, 26], fov: viewSettings.fov }}
+                camera={{ position: worldMode === "hq" ? [62, 38, 92] : [0, 17, 26], fov: viewSettings.fov }}
               >
                 <color
                   attach="background"
@@ -988,26 +989,30 @@ export function LivingWorldPage() {
                 />
                 <hemisphereLight args={[skyColor, groundBounceColor, isDay ? 0.95 : 0.6]} />
                 <ambientLight intensity={(isDay ? 0.42 : 0.25) * viewSettings.indoorBrightness} />
-                <directionalLight
-                  position={[18, 28, 16]}
-                  intensity={keyIntensity * viewSettings.shadowIntensity}
-                  color={keyColor}
-                  castShadow={viewSettings.shadowQuality !== "off"}
-                  shadow-mapSize-width={viewSettings.shadowQuality === "high" ? 2048 : viewSettings.shadowQuality === "medium" ? 1024 : 512}
-                  shadow-mapSize-height={viewSettings.shadowQuality === "high" ? 2048 : viewSettings.shadowQuality === "medium" ? 1024 : 512}
-                  shadow-camera-left={-32}
-                  shadow-camera-right={32}
-                  shadow-camera-top={32}
-                  shadow-camera-bottom={-32}
-                  shadow-camera-near={1}
-                  shadow-camera-far={95}
-                  shadow-bias={-0.0003}
-                  shadow-normalBias={0.03}
-                />
+                {worldMode !== "hq" && (
+                  <directionalLight
+                    position={[18, 28, 16]}
+                    intensity={keyIntensity * viewSettings.shadowIntensity}
+                    color={keyColor}
+                    castShadow={viewSettings.shadowQuality !== "off"}
+                    shadow-mapSize-width={viewSettings.shadowQuality === "high" ? 2048 : viewSettings.shadowQuality === "medium" ? 1024 : 512}
+                    shadow-mapSize-height={viewSettings.shadowQuality === "high" ? 2048 : viewSettings.shadowQuality === "medium" ? 1024 : 512}
+                    shadow-camera-left={-32}
+                    shadow-camera-right={32}
+                    shadow-camera-top={32}
+                    shadow-camera-bottom={-32}
+                    shadow-camera-near={1}
+                    shadow-camera-far={95}
+                    shadow-bias={-0.0003}
+                    shadow-normalBias={0.03}
+                  />
+                )}
                 {/* Soft Architectural Rim & Fill Lights */}
                 <directionalLight position={[-14, 12, -16]} intensity={isDay ? 0.65 : 0.45} color="#fde68a" />
                 <directionalLight position={[12, 9, -18]} intensity={0.55} color="#bfdbfe" />
-                <pointLight position={[0, 6.5, 0]} intensity={1.4} color="#38bdf8" distance={28} />
+                {worldMode !== "hq" && (
+                  <pointLight position={[0, 6.5, 0]} intensity={1.4} color="#38bdf8" distance={28} />
+                )}
 
                 {quality !== "low" && (
                   <Environment resolution={128}>
@@ -1029,7 +1034,7 @@ export function LivingWorldPage() {
                   />
                 )}
 
-                {(quality === "high" || quality === "cinematic") && world?.settings.effects_enabled === 1 && (
+                {worldMode !== "hq" && (quality === "high" || quality === "cinematic") && world?.settings.effects_enabled === 1 && (
                   <Stars radius={58} depth={25} count={quality === "cinematic" ? 900 : 500} factor={2.2} fade speed={0.25} />
                 )}
 
@@ -1051,7 +1056,7 @@ export function LivingWorldPage() {
                       onSelectFloor={(fl) => {
                         setActiveFloor(fl);
                         setSelectedHqEmployee(null);
-                        setHqCameraPreset("floor");
+                        setHqCameraPreset("upper_floor");
                         setHqCameraNonce((n) => n + 1);
                       }}
                       onEnterFloor={(fl) => {

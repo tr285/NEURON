@@ -47,6 +47,11 @@ export function HQOfficeFurnishing({
   castShadow,
   onSelectEmployee,
 }: HQOfficeFurnishingProps) {
+  // Conference room & storage instanced refs (replaces 40+ individual meshes!)
+  const confGlassRef = useRef<THREE.InstancedMesh>(null);
+  const confTableRef = useRef<THREE.InstancedMesh>(null);
+  const keyboardRef = useRef<THREE.InstancedMesh>(null);
+  const credenzaRef = useRef<THREE.InstancedMesh>(null);
   // Furniture instanced refs
   const deskTopRef = useRef<THREE.InstancedMesh>(null);
   const deskLegsRef = useRef<THREE.InstancedMesh>(null);
@@ -102,29 +107,15 @@ export function HQOfficeFurnishing({
     return out;
   }, [employees]);
 
-  // Glass-walled conference rooms placed cleanly in the outer wing bays on Floors 1..10
+  // Conference rooms & credenzas placed cleanly in the outer wing bays on Floors 1..10
   const conferenceRooms = useMemo(() => {
     const rooms: Array<{ pos: [number, number, number]; floor: number }> = [];
     for (let fl = 1; fl <= 10; fl++) {
-      const y = fl * HQ_FLOOR_HEIGHT + 0.46;
+      const y = fl * HQ_FLOOR_HEIGHT + 0.28;
       const x = fl % 2 === 0 ? -25.5 : 25.5;
       rooms.push({ pos: [x, y, -11.5], floor: fl });
     }
     return rooms;
-  }, []);
-
-  // Multi-level Sky Garden Terrace Trees & Atrium Balcony Planters
-  const balconyPlanters = useMemo(() => {
-    const out: Array<{ pos: [number, number, number]; tall: boolean }> = [];
-    for (let fl = 1; fl <= 9; fl++) {
-      const y = fl * HQ_FLOOR_HEIGHT + 0.46;
-      // Inner canyon balcony greenery on both wings
-      out.push({ pos: [-12.2, y, 8.2], tall: fl === 3 || fl === 6 || fl === 9 });
-      out.push({ pos: [12.2, y, 8.2], tall: fl === 2 || fl === 5 || fl === 8 });
-      out.push({ pos: [-12.2, y, -2.5], tall: false });
-      out.push({ pos: [12.2, y, -2.5], tall: false });
-    }
-    return out;
   }, []);
 
   useEffect(() => {
@@ -158,7 +149,7 @@ export function HQOfficeFurnishing({
         deskLegsRef.current.setMatrixAt(idx, dummy.matrix);
       }
 
-      // 2. Curved Ultrawide Monitor
+      // 2. Curved Ultrawide Monitor + Keyboard
       if (monitorRef.current) {
         dummy.position.set(deskX + forward.x * 0.18, p.y + 1.14, deskZ + forward.z * 0.18);
         dummy.rotation.set(0, p.yaw, 0);
@@ -168,6 +159,13 @@ export function HQOfficeFurnishing({
         const isActive = p.emp.status === "working" || p.emp.status === "running" || isSelected;
         color.set(isActive ? "#7ce3ff" : "#3b5675");
         monitorRef.current.setColorAt(idx, color);
+      }
+      if (keyboardRef.current) {
+        dummy.position.set(deskX - forward.x * 0.14, p.y + 0.83, deskZ - forward.z * 0.14);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        keyboardRef.current.setMatrixAt(idx, dummy.matrix);
       }
 
       // 3. Ergonomic Office Chair
@@ -284,6 +282,7 @@ export function HQOfficeFurnishing({
       chairSeatRef.current,
       chairBackRef.current,
       monitorRef.current,
+      keyboardRef.current,
       leftLegRef.current,
       rightLegRef.current,
       torsoRef.current,
@@ -299,7 +298,38 @@ export function HQOfficeFurnishing({
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
-  }, [placements, selectedEmployeeId]);
+
+    // Populate instanced conference rooms & storage credenzas
+    conferenceRooms.forEach((room, ri) => {
+      const [rx, ry, rz] = room.pos;
+      if (confGlassRef.current) {
+        dummy.position.set(rx, ry + 1.85, rz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        confGlassRef.current.setMatrixAt(ri, dummy.matrix);
+      }
+      if (confTableRef.current) {
+        dummy.position.set(rx, ry + 0.78, rz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1.45, 1, 0.75);
+        dummy.updateMatrix();
+        confTableRef.current.setMatrixAt(ri, dummy.matrix);
+      }
+      if (credenzaRef.current) {
+        dummy.position.set(rx, ry + 0.45, rz - 2.1);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        credenzaRef.current.setMatrixAt(ri, dummy.matrix);
+      }
+    });
+    for (const m of [confGlassRef.current, confTableRef.current, credenzaRef.current]) {
+      if (!m) continue;
+      m.count = conferenceRooms.length;
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }, [placements, selectedEmployeeId, conferenceRooms]);
 
   const maxCount = Math.max(placements.length, 1);
   const handleEmployeeClick = (e: { stopPropagation: () => void; instanceId?: number }) => {
@@ -371,57 +401,32 @@ export function HQOfficeFurnishing({
         <meshBasicMaterial transparent opacity={0.52} side={THREE.DoubleSide} />
       </instancedMesh>
 
-      {/* Glass-Walled Conference Rooms with Oval Wood Tables & Seating on Floors 1–10 */}
-      {conferenceRooms.map((room) => (
-        <group key={`conf-${room.floor}`} position={room.pos}>
-          <mesh position={[0, 1.85, 0]}>
-            <boxGeometry args={[7.2, 3.6, 5.0]} />
-            <meshPhysicalMaterial
-              color="#eef7fc"
-              transparent
-              opacity={0.18}
-              roughness={0.06}
-              metalness={0.1}
-              depthWrite={false}
-            />
-          </mesh>
-          <mesh position={[0, 0.78, 0]} scale={[1.45, 1, 0.75]}>
-            <cylinderGeometry args={[1.7, 1.7, 0.08, 24]} />
-            <meshStandardMaterial color="#c49262" roughness={0.44} />
-          </mesh>
-          <mesh position={[0, 0.39, 0]}>
-            <cylinderGeometry args={[0.36, 0.55, 0.74, 12]} />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.3} metalness={0.72} />
-          </mesh>
-        </group>
-      ))}
+      {/* 120 Keyboards */}
+      <instancedMesh ref={keyboardRef} args={[undefined, undefined, maxCount]}>
+        <boxGeometry args={[0.46, 0.025, 0.16]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.6} />
+      </instancedMesh>
 
-      {/* Multi-Level Sky Garden Trees & Balcony Greenery along the Atrium Canyon */}
-      {balconyPlanters.map((bp, idx) => (
-        <group key={`bp-${idx}`} position={bp.pos}>
-          <mesh position={[0, 0.28, 0]}>
-            <boxGeometry args={[1.2, 0.56, 1.2]} />
-            <meshStandardMaterial color="#f2eee6" roughness={0.65} />
-          </mesh>
-          {bp.tall ? (
-            <>
-              <mesh position={[0, 1.45, 0]}>
-                <cylinderGeometry args={[0.1, 0.16, 2.0, 8]} />
-                <meshStandardMaterial color="#6b4e33" roughness={0.9} />
-              </mesh>
-              <mesh position={[0, 2.7, 0]}>
-                <dodecahedronGeometry args={[1.15, 1]} />
-                <meshStandardMaterial color="#3c8c56" roughness={0.84} />
-              </mesh>
-            </>
-          ) : (
-            <mesh position={[0, 0.85, 0]}>
-              <dodecahedronGeometry args={[0.62, 1]} />
-              <meshStandardMaterial color={idx % 2 === 0 ? "#43945d" : "#51a66c"} roughness={0.85} />
-            </mesh>
-          )}
-        </group>
-      ))}
+      {/* 10 Instanced Glass Conference Rooms, Oval Wood Tables & Credenzas (3 draw calls total!) */}
+      <instancedMesh ref={confGlassRef} args={[undefined, undefined, conferenceRooms.length]}>
+        <boxGeometry args={[7.2, 3.6, 5.0]} />
+        <meshPhysicalMaterial
+          color="#eef7fc"
+          transparent
+          opacity={0.16}
+          roughness={0.05}
+          metalness={0.1}
+          depthWrite={false}
+        />
+      </instancedMesh>
+      <instancedMesh ref={confTableRef} args={[undefined, undefined, conferenceRooms.length]}>
+        <cylinderGeometry args={[1.7, 1.7, 0.08, 20]} />
+        <meshStandardMaterial color="#c49262" roughness={0.44} />
+      </instancedMesh>
+      <instancedMesh ref={credenzaRef} args={[undefined, undefined, conferenceRooms.length]}>
+        <boxGeometry args={[3.2, 0.86, 0.55]} />
+        <meshStandardMaterial color="#e5e0d8" roughness={0.55} />
+      </instancedMesh>
     </group>
   );
 }
