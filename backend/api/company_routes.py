@@ -13,6 +13,9 @@ from backend.core.exceptions import NeuronError
 router = APIRouter(prefix="/api/v1/company", tags=["company"])
 
 
+LOCAL_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient", ""})
+
+
 def _resolve_user_scope(
     request: Request,
     authorization: str | None = None,
@@ -24,6 +27,14 @@ def _resolve_user_scope(
     elif neuron_session:
         tok = neuron_session.strip()
     if not tok:
+        settings = getattr(request.app.state, "settings", None)
+        env = str(getattr(settings, "environment", "development")).lower()
+        client_host = request.client.host if request.client else ""
+        if env == "production" or client_host not in LOCAL_LOOPBACK_HOSTS:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required for production or remote company API access.",
+            )
         return "default"
     try:
         user = request.app.state.auth_service.authenticate_token(tok)
@@ -65,6 +76,24 @@ class CompanyMessageRequest(BaseModel):
 class CeoMeetingRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=160)
     agenda: str = Field(..., min_length=1, max_length=1000)
+
+
+class CompanyMeetingRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    agenda: str = Field(..., min_length=1, max_length=1000)
+    department_id: str | None = None
+    floor_number: int | None = Field(default=None, ge=0, le=10)
+    duration_seconds: int = Field(default=120, ge=15, le=600)
+
+
+class AssignEmployeeTaskRequest(BaseModel):
+    task: str = Field(..., min_length=1, max_length=3000)
+    title: str | None = Field(default=None, max_length=120)
+    project_id: str | None = None
+    execute_async: bool = False
+    preferred_provider: str | None = None
+    preferred_model: str | None = None
+    auto_learn: bool = True
 
 
 class LearningRecordRequest(BaseModel):
@@ -122,10 +151,12 @@ def get_company_dashboard(
     neuron_session: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
     scope = _resolve_user_scope(request, authorization, neuron_session)
+    active_meetings = request.app.state.company_comms.list_active_meetings(user_scope=scope)
     metrics = request.app.state.company_registry.get_dashboard_metrics(user_scope=scope)
     metrics["departments"] = request.app.state.company_registry.list_departments(user_scope=scope)
     metrics["floors"] = request.app.state.company_registry.list_floors(user_scope=scope)
     metrics["voice"] = request.app.state.voice_service.get_settings()
+    metrics["active_meetings"] = active_meetings
     return metrics
 
 
@@ -201,7 +232,16 @@ def pause_company_employee(
     neuron_session: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
     scope = _resolve_user_scope(request, authorization, neuron_session)
-    return request.app.state.company_registry.set_employee_pause(emp_id, True, user_scope=scope)
+    res = request.app.state.company_registry.set_employee_pause(emp_id, True, user_scope=scope)
+    bus = getattr(request.app.state, "event_bus", None)
+    if bus:
+        bus.emit(
+            event_type="company_employee_status",
+            source_entity=emp_id,
+            metadata={"employee_id": emp_id, "is_paused": 1, "status": "paused"},
+            emitting_user_id="local" if scope == "default" else scope,
+        )
+    return res
 
 
 @router.post("/employees/{emp_id}/resume")
@@ -212,7 +252,41 @@ def resume_company_employee(
     neuron_session: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
     scope = _resolve_user_scope(request, authorization, neuron_session)
-    return request.app.state.company_registry.set_employee_pause(emp_id, False, user_scope=scope)
+    res = request.app.state.company_registry.set_employee_pause(emp_id, False, user_scope=scope)
+    bus = getattr(request.app.state, "event_bus", None)
+    if bus:
+        bus.emit(
+            event_type="company_employee_status",
+            source_entity=emp_id,
+            metadata={"employee_id": emp_id, "is_paused": 0, "status": res.get("status", "idle")},
+            emitting_user_id="local" if scope == "default" else scope,
+        )
+    return res
+
+
+@router.post("/employees/{emp_id}/assign", status_code=201)
+def assign_task_to_company_employee(
+    emp_id: str,
+    payload: AssignEmployeeTaskRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    try:
+        return request.app.state.company_orchestrator.assign_employee_task(
+            employee_id=emp_id,
+            task_description=payload.task,
+            user_scope=scope,
+            project_id=payload.project_id,
+            title=payload.title,
+            execute_async=payload.execute_async,
+            preferred_provider=payload.preferred_provider,
+            preferred_model=payload.preferred_model,
+            auto_learn=payload.auto_learn,
+        )
+    except NeuronError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
 @router.get("/org-chart")
@@ -363,11 +437,58 @@ def hold_ceo_all_hands_meeting(
     neuron_session: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
     scope = _resolve_user_scope(request, authorization, neuron_session)
-    return request.app.state.company_comms.hold_ceo_all_hands(
+    return request.app.state.company_comms.convene_meeting(
         title=payload.title,
         agenda=payload.agenda,
+        department_id="dept-executive",
+        floor_number=10,
         user_scope=scope,
     )
+
+
+@router.get("/meetings/active")
+def list_active_company_meetings(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    return request.app.state.company_comms.list_active_meetings(user_scope=scope)
+
+
+@router.post("/meetings", status_code=201)
+def convene_company_meeting(
+    payload: CompanyMeetingRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    try:
+        return request.app.state.company_comms.convene_meeting(
+            title=payload.title,
+            agenda=payload.agenda,
+            department_id=payload.department_id,
+            floor_number=payload.floor_number,
+            duration_seconds=payload.duration_seconds,
+            user_scope=scope,
+        )
+    except NeuronError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.post("/meetings/{meeting_id}/end")
+def end_company_meeting(
+    meeting_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    try:
+        return request.app.state.company_comms.end_meeting(meeting_id, user_scope=scope)
+    except NeuronError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
 @router.get("/learning")

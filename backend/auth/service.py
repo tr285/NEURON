@@ -224,6 +224,10 @@ class AuthService:
         window_start = _iso(now - timedelta(minutes=5))
 
         auth_failure: AuthError | None = None
+        refreshed: Any = None
+        access_token = ""
+        refresh_token = ""
+        csrf_token = ""
         with self.db_manager.transaction() as conn:
             recent_fails = conn.execute(
                 "SELECT COUNT(*) FROM login_attempts WHERE email = ? AND success = 0 AND attempted_at >= ?;",
@@ -290,6 +294,8 @@ class AuthService:
                 refreshed = conn.execute("SELECT * FROM users WHERE id = ?;", (user["id"],)).fetchone()
         if auth_failure is not None:
             raise auth_failure
+        if refreshed is None:
+            raise AuthError("Invalid email or password.", status_code=401)
 
         return {
             "user": self._public_user(refreshed),

@@ -362,6 +362,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RateLimitMiddleware, settings=resolved_settings)
     app.add_middleware(CSRFMiddleware)
+    app.add_middleware(WSAuthMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.allowed_origins,

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
+from backend.core.events import EventVisibility
 from backend.core.ws_auth import authenticate_websocket
 
 from backend.api.schemas import (
@@ -89,9 +90,28 @@ def _emit_live(
     operation_status: str = "completed",
     duration_ms: float | None = None,
     metadata: dict | None = None,
+    visibility: EventVisibility = EventVisibility.PRIVATE,
 ) -> None:
+    """Emit a live event with proper visibility and scope.
+    
+    By default emits PRIVATE events visible only to the emitting user.
+    Callers can override visibility for USER, TENANT, or GLOBAL events.
+    """
     bus = getattr(request.app.state, "event_bus", None)
     if bus is not None:
+        # Extract user identity from authenticated user (default to "local" in local dev mode)
+        settings = getattr(request.app.state, "settings", None)
+        is_prod = str(getattr(settings, "environment", "development")).lower() == "production"
+        emitting_user_id: str | None = None if is_prod else "local"
+        tenant_id = None
+        if hasattr(request.state, "user") and request.state.user:
+            user_id = request.state.user.get("id")
+            if user_id:
+                emitting_user_id = user_id
+                # TODO: Extract tenant_id from user profile when multi-tenant is implemented
+        if visibility == EventVisibility.PRIVATE and not emitting_user_id:
+            return
+        
         bus.emit(
             event_type=event_type,
             project_id=project_id,
@@ -100,6 +120,10 @@ def _emit_live(
             operation_status=operation_status,
             duration_ms=duration_ms,
             metadata=metadata,
+            visibility=visibility,
+            user_scope=emitting_user_id if visibility == EventVisibility.USER else None,
+            tenant_id=tenant_id if visibility == EventVisibility.TENANT else None,
+            emitting_user_id=emitting_user_id if visibility == EventVisibility.PRIVATE else None,
         )
 
 
@@ -948,8 +972,22 @@ def get_dashboard_summary(request: Request) -> dict:
 
 @router.get("/events/recent")
 def get_recent_live_events(request: Request, after_seq: int = 0, limit: int = 100) -> list[dict]:
-    """Return recent structured live events from EventBus."""
-    return request.app.state.event_bus.get_recent(after_seq=after_seq, limit=min(limit, 250))
+    """Return recent structured live events from EventBus, filtered by user scope."""
+    settings = getattr(request.app.state, "settings", None)
+    is_prod = str(getattr(settings, "environment", "development")).lower() == "production"
+    user_id: str | None = None if is_prod else "local"
+    tenant_id = None
+    if hasattr(request.state, "user") and request.state.user:
+        uid = request.state.user.get("id")
+        if uid:
+            user_id = uid
+            # TODO: Extract tenant_id from user profile when multi-tenant is implemented
+    return request.app.state.event_bus.get_recent(
+        after_seq=after_seq, 
+        limit=min(limit, 250), 
+        user_id=user_id,
+        tenant_id=tenant_id
+    )
 
 
 @router.websocket("/events/ws")
@@ -960,8 +998,16 @@ async def live_events_websocket(websocket: WebSocket, after_seq: int = 0) -> Non
     if not user:
         return
 
+    # Determine user and tenant identity for event isolation
+    settings = getattr(websocket.app.state, "settings", None)
+    is_prod = str(getattr(settings, "environment", "development")).lower() == "production"
+    raw_uid = user.get("id") if user else None
+    user_id = raw_uid if raw_uid and (raw_uid != "local" or not is_prod) else (None if is_prod else "local")
+    tenant_id = None
+    # TODO: Extract tenant_id from user profile when multi-tenant is implemented
+
     bus = websocket.app.state.event_bus
-    await bus.connect(websocket, after_seq=after_seq)
+    await bus.connect(websocket, after_seq=after_seq, user_id=user_id, tenant_id=tenant_id)
     try:
         while True:
             await websocket.receive_text()

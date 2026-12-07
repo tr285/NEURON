@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -82,6 +83,31 @@ class CompanyOrchestrator:
             conn.execute(
                 "INSERT INTO company_audit_log (id, user_scope, actor_id, action, target_id, details_json) VALUES (?, ?, ?, ?, ?, ?);",
                 (str(uuid.uuid4()), user_scope, actor_id, action, target_id, json.dumps(details)),
+            )
+
+    def _emit_company_event(
+        self,
+        event_type: str,
+        user_scope: str,
+        *,
+        source_entity: str | None = None,
+        target_entity: str | None = None,
+        project_id: str | None = None,
+        operation_status: str = "completed",
+        duration_ms: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        if self.event_bus is not None:
+            emitter = "local" if user_scope == "default" else user_scope
+            self.event_bus.emit(
+                event_type=event_type,
+                project_id=project_id,
+                source_entity=source_entity,
+                target_entity=target_entity,
+                operation_status=operation_status,
+                duration_ms=duration_ms,
+                metadata=metadata or {},
+                emitting_user_id=emitter,
             )
 
     @staticmethod
@@ -272,6 +298,20 @@ class CompanyOrchestrator:
                             "UPDATE company_employees SET status = 'waiting_approval', current_task_id = ? WHERE id = ?;",
                             (t["id"], t["assigned_employee_id"]),
                         )
+                    self._emit_company_event(
+                        "company_task_waiting_approval",
+                        user_scope,
+                        source_entity=t["assigned_employee_id"],
+                        target_entity=t["id"],
+                        project_id=cproj_id,
+                        operation_status="waiting_approval",
+                        metadata={
+                            "employee_id": t["assigned_employee_id"],
+                            "task_id": t["id"],
+                            "department_id": t["department_id"],
+                            "status": "waiting_approval",
+                        },
+                    )
                     blocked_by_approval = True
                     continue
 
@@ -317,6 +357,15 @@ class CompanyOrchestrator:
                     """,
                     (final_status, summary, final_status, cproj_id),
                 )
+            self._emit_company_event(
+                "company_project_updated",
+                user_scope,
+                source_entity=ceo_id,
+                target_entity=cproj_id,
+                project_id=cproj_id,
+                operation_status=final_status,
+                metadata={"project_id": cproj_id, "status": final_status, "summary": summary},
+            )
             try:
                 self.comms.post_message(
                     channel_id=f"{user_scope}:chan-executive",
@@ -351,6 +400,25 @@ class CompanyOrchestrator:
             conn.execute("UPDATE company_tasks SET status = 'running' WHERE id = ?;", (task["id"],))
             conn.execute("UPDATE company_employees SET status = 'working', current_task_id = ? WHERE id = ?;", (task["id"], emp_id))
 
+        self._emit_company_event(
+            "company_task_started",
+            user_scope,
+            source_entity=emp_id,
+            target_entity=task["id"],
+            project_id=task["project_id"],
+            operation_status="running",
+            metadata={
+                "employee_id": emp_id,
+                "employee_name": emp["name"],
+                "floor_number": emp["floor_number"],
+                "department_id": task["department_id"],
+                "task_id": task["id"],
+                "title": task["title"],
+                "status": "working",
+            },
+        )
+        t0 = time.perf_counter()
+
         try:
             dept_id = task["department_id"]
             result = self.autonomous_worker.execute_task(
@@ -365,6 +433,7 @@ class CompanyOrchestrator:
                 auto_learn=auto_learn,
             )
             deliverable = result.deliverable
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
             if not deliverable.strip():
                 raise RuntimeError("Empty deliverable failed validation.")
@@ -383,11 +452,60 @@ class CompanyOrchestrator:
                     """
                     UPDATE company_employees
                     SET status = 'idle', current_task_id = NULL, tasks_completed = tasks_completed + 1,
+                        verifications_passed = COALESCE(verifications_passed, 0) + 1,
+                        avg_execution_ms = CASE
+                            WHEN COALESCE(tasks_completed, 0) <= 0 THEN ?
+                            ELSE ((COALESCE(avg_execution_ms, 0.0) * tasks_completed) + ?) / (tasks_completed + 1)
+                        END,
                         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                     WHERE id = ?;
                     """,
-                    (emp_id,),
+                    (latency_ms, latency_ms, emp_id),
                 )
+                conn.execute(
+                    """
+                    INSERT INTO company_execution_traces (
+                        execution_id, user_scope, project_id, task_id, employee_id, department_id,
+                        provider, model_id, iterations, tool_calls_json, verification_status,
+                        verification_notes, latency_ms
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'verified', ?, ?);
+                    """,
+                    (
+                        f"exec-{uuid.uuid4().hex[:12]}",
+                        user_scope,
+                        task["project_id"],
+                        task["id"],
+                        emp_id,
+                        dept_id,
+                        result.provider_used,
+                        result.model_used,
+                        json.dumps(result.inspected_files),
+                        f"self_eval={result.self_eval_score}",
+                        latency_ms,
+                    ),
+                )
+            self._emit_company_event(
+                "company_task_completed",
+                user_scope,
+                source_entity=emp_id,
+                target_entity=task["id"],
+                project_id=task["project_id"],
+                operation_status="completed",
+                duration_ms=latency_ms,
+                metadata={
+                    "employee_id": emp_id,
+                    "employee_name": emp["name"],
+                    "floor_number": emp["floor_number"],
+                    "department_id": dept_id,
+                    "task_id": task["id"],
+                    "title": task["title"],
+                    "status": "idle",
+                    "provider": result.provider_used,
+                    "model": result.model_used,
+                    "summary": deliverable[:180],
+                },
+            )
             self._audit(
                 user_scope,
                 emp_id,
@@ -424,7 +542,150 @@ class CompanyOrchestrator:
                     (emp_id,),
                 )
             self._audit(user_scope, emp_id, "task_failed", task["id"], {"error": str(exc)})
+            self._emit_company_event(
+                "company_task_failed",
+                user_scope,
+                source_entity=emp_id,
+                target_entity=task["id"],
+                project_id=task["project_id"],
+                operation_status="failed",
+                metadata={"employee_id": emp_id, "task_id": task["id"], "status": "failed", "error": str(exc)[:180]},
+            )
             return {"ok": False}
+
+    def assign_employee_task(
+        self,
+        *,
+        employee_id: str,
+        task_description: str,
+        user_scope: str = "default",
+        project_id: str | None = None,
+        title: str | None = None,
+        execute_async: bool = False,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        auto_learn: bool = True,
+    ) -> dict[str, Any]:
+        """Assign and execute a real task directly on a specific registered employee."""
+        clean_desc = task_description.strip()
+        if not clean_desc:
+            raise NeuronError("Task description cannot be empty.", code="VALIDATION_ERROR", status_code=422)
+
+        self.registry.ensure_seeded(user_scope)
+        emp = self.registry.get_employee(employee_id, user_scope=user_scope)
+        if emp["is_paused"]:
+            raise NeuronError(f"Employee '{emp['name']}' is paused. Resume before assigning tasks.", code="CONFLICT", status_code=409)
+
+        cproj_id = f"cproj-{uuid.uuid4().hex[:10]}"
+        tid = f"ctask-{uuid.uuid4().hex[:10]}"
+        task_title = (title or f"{emp['role']}: {clean_desc[:64]}").strip()
+        needs_gate = 1 if self._is_sensitive(clean_desc) else 0
+
+        with self.db_manager.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO company_projects (id, user_scope, title, objective, status, created_by)
+                VALUES (?, ?, ?, ?, 'active', ?);
+                """,
+                (cproj_id, user_scope, task_title, clean_desc, emp["id"]),
+            )
+            conn.execute(
+                """
+                INSERT INTO company_tasks (
+                    id, user_scope, project_id, assigned_employee_id, department_id,
+                    title, description, priority, status, dependencies_json, requires_approval
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, '[]', ?);
+                """,
+                (
+                    tid,
+                    user_scope,
+                    cproj_id,
+                    emp["id"],
+                    emp["department_id"],
+                    task_title,
+                    clean_desc,
+                    "waiting_approval" if needs_gate else ("running" if execute_async else "queued"),
+                    needs_gate,
+                ),
+            )
+            if needs_gate:
+                conn.execute(
+                    "UPDATE company_employees SET status = 'waiting_approval', current_task_id = ? WHERE id = ?;",
+                    (tid, emp["id"]),
+                )
+            elif execute_async:
+                conn.execute(
+                    "UPDATE company_employees SET status = 'working', current_task_id = ? WHERE id = ?;",
+                    (tid, emp["id"]),
+                )
+
+        self._audit(
+            user_scope,
+            emp["id"],
+            "direct_task_assigned",
+            tid,
+            {"project_id": cproj_id, "department_id": emp["department_id"], "execute_async": execute_async},
+        )
+
+        if needs_gate:
+            self._emit_company_event(
+                "company_task_waiting_approval",
+                user_scope,
+                source_entity=emp["id"],
+                target_entity=tid,
+                project_id=cproj_id,
+                operation_status="waiting_approval",
+                metadata={"employee_id": emp["id"], "task_id": tid, "status": "waiting_approval"},
+            )
+            return self.get_project_detail(cproj_id, user_scope=user_scope)
+
+        if execute_async:
+            self._emit_company_event(
+                "company_task_started",
+                user_scope,
+                source_entity=emp["id"],
+                target_entity=tid,
+                project_id=cproj_id,
+                operation_status="running",
+                metadata={
+                    "employee_id": emp["id"],
+                    "employee_name": emp["name"],
+                    "floor_number": emp["floor_number"],
+                    "department_id": emp["department_id"],
+                    "task_id": tid,
+                    "title": task_title,
+                    "status": "working",
+                },
+            )
+
+            def _bg_run() -> None:
+                # Brief minimum working visibility window so live 3D HQ displays active working posture cleanly
+                time.sleep(2.2)
+                try:
+                    self.execute_project_tasks(
+                        cproj_id,
+                        user_scope=user_scope,
+                        repo_project_id=project_id,
+                        preferred_provider=preferred_provider,
+                        preferred_model=preferred_model,
+                        auto_learn=auto_learn,
+                    )
+                except Exception:
+                    pass
+
+            threading.Thread(target=_bg_run, daemon=True).start()
+            return self.get_project_detail(cproj_id, user_scope=user_scope)
+
+        self.execute_project_tasks(
+            cproj_id,
+            user_scope=user_scope,
+            repo_project_id=project_id,
+            preferred_provider=preferred_provider,
+            preferred_model=preferred_model,
+            auto_learn=auto_learn,
+        )
+        return self.get_project_detail(cproj_id, user_scope=user_scope)
 
     def approve_task(self, task_id: str, approved_by: str = "super_admin", user_scope: str = "default") -> dict[str, Any]:
         with self.db_manager.transaction() as conn:

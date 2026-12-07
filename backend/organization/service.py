@@ -539,7 +539,7 @@ class OrganizationService:
                 f"{len(projects)} projects registered, {completed_objs} objectives completed, "
                 f"and {pending_approvals} approvals pending."
             )
-            self.voice_service.speak("emp-yash", spoken_text)
+            self.voice_service.speak_agent_message("emp-yash", spoken_text)
             spoken_ok = True
 
         with self.db_manager.transaction() as conn:

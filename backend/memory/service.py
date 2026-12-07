@@ -65,9 +65,13 @@ class MemoryEngine:
         is_pinned: bool = False,
         sources: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
+        user_scope: str = "default",
+        memory_namespace: str = "global",
     ) -> dict[str, Any]:
-        """Create a persistent memory record with provenance and FTS5 indexing."""
+        """Create a persistent memory record with provenance, user/namespace scoping, and FTS5 indexing."""
         self._screen_secrets(title, content)
+        clean_scope = (user_scope or "default").strip() or "default"
+        clean_ns = (memory_namespace or "global").strip() or "global"
         memory_id = str(uuid.uuid4())
         content_hash = _hash_content(title, content)
         tags_json = json.dumps(tags or [])
@@ -84,9 +88,9 @@ class MemoryEngine:
                 INSERT INTO memories (
                     id, project_id, title, content, memory_type, source, importance,
                     tags_json, is_pinned, category, lifecycle_status, content_hash,
-                    version, metadata_json
+                    version, metadata_json, user_scope, memory_namespace
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 1, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 1, ?, ?, ?);
                 """,
                 (
                     memory_id,
@@ -101,6 +105,8 @@ class MemoryEngine:
                     category,
                     content_hash,
                     metadata_json,
+                    clean_scope,
+                    clean_ns,
                 ),
             )
             conn.execute(
@@ -153,10 +159,16 @@ class MemoryEngine:
                 ),
             )
 
-        return self.get_memory(memory_id)
+        return self.get_memory(memory_id, user_scope=clean_scope)
 
-    def get_memory(self, memory_id: str, project_id: str | None = None) -> dict[str, Any]:
-        """Retrieve a single memory with its provenance sources and version count."""
+    def get_memory(
+        self,
+        memory_id: str,
+        project_id: str | None = None,
+        user_scope: str | None = None,
+        memory_namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve a single memory with strict project, user_scope, and employee namespace checks."""
         with self.db_manager.connection() as conn:
             row = conn.execute("SELECT * FROM memories WHERE id = ?;", (memory_id,)).fetchone()
             if not row:
@@ -165,6 +177,18 @@ class MemoryEngine:
                 raise SecurityBoundaryError(
                     "Cross-project memory access denied.",
                     details={"memory_id": memory_id, "requested_project_id": project_id},
+                )
+            row_scope = str(row["user_scope"]) if "user_scope" in row.keys() else "default"
+            row_ns = str(row["memory_namespace"]) if "memory_namespace" in row.keys() else "global"
+            if user_scope is not None and row_scope != user_scope:
+                raise SecurityBoundaryError(
+                    "Cross-user memory access denied.",
+                    details={"memory_id": memory_id, "requested_user_scope": user_scope},
+                )
+            if memory_namespace is not None and row_ns not in (memory_namespace, "global"):
+                raise SecurityBoundaryError(
+                    "Cross-namespace employee memory access denied.",
+                    details={"memory_id": memory_id, "requested_namespace": memory_namespace},
                 )
             sources = [
                 dict(r)
@@ -195,21 +219,32 @@ class MemoryEngine:
         include_deleted: bool = False,
         limit: int = 50,
         offset: int = 0,
+        user_scope: str = "default",
+        memory_namespace: str | None = None,
+        include_global_namespace: bool = True,
     ) -> list[dict[str, Any]]:
-        """List memories with filtering and pagination."""
-        clauses: list[str] = []
-        params: list[Any] = []
+        """List memories with strict per-user and optional per-employee namespace isolation."""
+        clauses: list[str] = ["m.user_scope = ?"]
+        params: list[Any] = [(user_scope or "default").strip() or "default"]
+        if memory_namespace is not None:
+            clean_ns = memory_namespace.strip()
+            if include_global_namespace:
+                clauses.append("m.memory_namespace IN (?, 'global')")
+                params.append(clean_ns)
+            else:
+                clauses.append("m.memory_namespace = ?")
+                params.append(clean_ns)
         if project_id:
-            clauses.append("project_id = ?")
+            clauses.append("m.project_id = ?")
             params.append(project_id)
         if category:
-            clauses.append("category = ?")
+            clauses.append("m.category = ?")
             params.append(category)
         if lifecycle_status:
-            clauses.append("lifecycle_status = ?")
+            clauses.append("m.lifecycle_status = ?")
             params.append(lifecycle_status)
         elif not include_deleted:
-            clauses.append("lifecycle_status != 'deleted'")
+            clauses.append("m.lifecycle_status != 'deleted'")
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend([limit, offset])
@@ -245,9 +280,11 @@ class MemoryEngine:
         is_pinned: bool | None = None,
         tags: list[str] | None = None,
         change_reason: str = "user_update",
+        user_scope: str | None = None,
+        memory_namespace: str | None = None,
     ) -> dict[str, Any]:
-        """Update a memory record, preserving version history."""
-        current = self.get_memory(memory_id)
+        """Update a memory record, preserving version history and user/namespace boundaries."""
+        current = self.get_memory(memory_id, user_scope=user_scope, memory_namespace=memory_namespace)
         new_title = title.strip() if title is not None else current["title"]
         new_content = content.strip() if content is not None else current["content"]
         self._screen_secrets(new_title, new_content)
@@ -310,9 +347,15 @@ class MemoryEngine:
 
         return self.get_memory(memory_id)
 
-    def delete_memory(self, memory_id: str, hard_delete: bool = False) -> None:
-        """Delete or soft-delete a memory record."""
-        current = self.get_memory(memory_id)
+    def delete_memory(
+        self,
+        memory_id: str,
+        hard_delete: bool = False,
+        user_scope: str | None = None,
+        memory_namespace: str | None = None,
+    ) -> None:
+        """Delete or soft-delete a memory record within authorized user/namespace boundaries."""
+        current = self.get_memory(memory_id, user_scope=user_scope, memory_namespace=memory_namespace)
         with self.db_manager.transaction() as conn:
             conn.execute("DELETE FROM memories_fts WHERE memory_id = ?;", (memory_id,))
             if hard_delete:

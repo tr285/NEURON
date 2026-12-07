@@ -105,6 +105,7 @@ EXPECTED_TABLES = {
     "company_learning_records",
     "company_instruction_proposals",
     "company_audit_log",
+    "company_execution_traces",
 }
 
 
@@ -114,11 +115,11 @@ def test_database_initialization_and_migrations(tmp_path: Path) -> None:
     runner = MigrationRunner(db_manager, PROJECT_ROOT / "database" / "migrations")
 
     applied = runner.apply_pending()
-    assert applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    assert applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
 
     status = runner.get_status()
-    assert status.current_version == 16
-    assert status.applied_versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    assert status.current_version == 17
+    assert status.applied_versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     assert status.pending_versions == []
 
     # Idempotent re-run applies nothing
