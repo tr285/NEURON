@@ -1,0 +1,606 @@
+{
+  "tag": "verification_3759_full",
+  "url": "http://127.0.0.1:1420/",
+  "startedAt": "2026-12-07T19:38:57.276Z",
+  "gl": {
+    "supported": true,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "maxTex": 16384
+  },
+  "consoleErrors": [],
+  "consoleWarnings": [],
+  "exceptions": [],
+  "failedRequests": [
+    {
+      "id": "51337.49",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.50",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.51",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.52",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.53",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.54",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.55",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.56",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.58",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.59",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.60",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.61",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.62",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.63",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.64",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.65",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.117",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.118",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.119",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.120",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.121",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.122",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.123",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.124",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.125",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.126",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.127",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.128",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.130",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.131",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.132",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.133",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.134",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.135",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.136",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.137",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.138",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.139",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.140",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.141",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    },
+    {
+      "id": "51337.228",
+      "error": "net::ERR_ABORTED",
+      "canceled": true
+    }
+  ],
+  "steps": [
+    {
+      "name": "open Living World",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stats probe published",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera third_person",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera cinematic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera character_focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera workstation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera top_down",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera eye_level",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera meeting",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera neural_core",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quality low",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality medium",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality high",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality cinematic",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "select employee ORION",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee ATLAS",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee TUKARAM",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee SHRUSHTI",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee AEGIS",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee SAGE",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee NOVA",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee ECHO",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "floor navigate G",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 1",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 2",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 3",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 4",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 5",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 6",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 7",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 8",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 9",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 10",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "employee identity persistence",
+      "ok": false,
+      "detail": "could not select employee"
+    },
+    {
+      "name": "enter visitor mode",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "visitor floor 0",
+      "detail": "no debug API"
+    },
+    {
+      "name": "visitor floor 5",
+      "detail": "no debug API"
+    },
+    {
+      "name": "visitor floor 9",
+      "detail": "no debug API"
+    },
+    {
+      "name": "visitor floor 10",
+      "detail": "no debug API"
+    },
+    {
+      "name": "backend verification",
+      "ok": false,
+      "detail": "TypeError: fetch failed"
+    }
+  ],
+  "stats": {
+    "default_overview": [
+      {
+        "fps": 49.8,
+        "frameMsAvg": 20.08,
+        "frameMsP95": 26.7,
+        "drawCalls": 125,
+        "triangles": 44834,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 92.6,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:39:24.913Z",
+        "windowFrames": 50
+      },
+      {
+        "fps": 50.2,
+        "frameMsAvg": 19.91,
+        "frameMsP95": 39.9,
+        "drawCalls": 125,
+        "triangles": 44834,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 87.9,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:39:27.970Z",
+        "windowFrames": 51
+      },
+      {
+        "fps": 52.9,
+        "frameMsAvg": 18.9,
+        "frameMsP95": 26,
+        "drawCalls": 125,
+        "triangles": 44834,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 89,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:39:29.972Z",
+        "windowFrames": 53
+      },
+      {
+        "fps": 52.4,
+        "frameMsAvg": 19.07,
+        "frameMsP95": 24.5,
+        "drawCalls": 125,
+        "triangles": 44834,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 97.2,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:39:32.996Z",
+        "windowFrames": 53
+      },
+      {
+        "fps": 48.1,
+        "frameMsAvg": 20.77,
+        "frameMsP95": 30.4,
+        "drawCalls": 126,
+        "triangles": 44846,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 98.4,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:39:35.021Z",
+        "windowFrames": 49
+      }
+    ],
+    "visitor_mode": [
+      {
+        "fps": 44,
+        "frameMsAvg": 22.74,
+        "frameMsP95": 43.5,
+        "drawCalls": 77,
+        "triangles": 38156,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 94.1,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:40:30.784Z",
+        "windowFrames": 44
+      },
+      {
+        "fps": 59.7,
+        "frameMsAvg": 16.74,
+        "frameMsP95": 22,
+        "drawCalls": 77,
+        "triangles": 38156,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 104.9,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:40:32.805Z",
+        "windowFrames": 60
+      },
+      {
+        "fps": 35.7,
+        "frameMsAvg": 28.02,
+        "frameMsP95": 50,
+        "drawCalls": 75,
+        "triangles": 38142,
+        "geometries": 158,
+        "textures": 10,
+        "programs": 30,
+        "sceneObjects": 229,
+        "skinnedMeshes": 0,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 89.3,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:40:34.828Z",
+        "windowFrames": 36
+      }
+    ]
+  },
+  "screenshots": [
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/01_overview_default.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_third_person.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_cinematic.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_character_focus.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_workstation.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_top_down.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_eye_level.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_meeting.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/02_cam_neural_core.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759_full/06_visitor_mode.png"
+  ],
+  "backendVerification": {
+    "error": "TypeError: fetch failed"
+  },
+  "floorNavigation": {},
+  "employeePersistence": {
+    "ok": false,
+    "reason": "could not select employee"
+  },
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "debug": {
+    "quality": "high",
+    "cameraMode": "overview",
+    "camDistance": 1,
+    "camFov": 44,
+    "getCharacters": {}
+  },
+  "finishedAt": "2026-12-07T19:43:48.459Z"
+}
