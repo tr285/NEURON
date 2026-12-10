@@ -1,0 +1,237 @@
+{
+  "tag": "verification_3759",
+  "url": "http://127.0.0.1:1420/",
+  "startedAt": "2026-12-07T19:23:47.976Z",
+  "gl": {
+    "supported": true,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "maxTex": 16384
+  },
+  "consoleErrors": [],
+  "consoleWarnings": [],
+  "exceptions": [],
+  "failedRequests": [],
+  "steps": [
+    {
+      "name": "open Living World",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stats probe published",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera third_person",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera cinematic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera character_focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera workstation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera top_down",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera eye_level",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera meeting",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera neural_core",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "select ORION",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "select ATLAS",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "select TUKARAM",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "select SHRUSHTI",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "quality LOW",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality MEDIUM",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality HIGH",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality CINEMATIC",
+      "ok": false,
+      "detail": "button not present"
+    }
+  ],
+  "stats": {
+    "default_overview": [
+      {
+        "fps": 41.3,
+        "frameMsAvg": 24.23,
+        "frameMsP95": 27.4,
+        "drawCalls": 270,
+        "triangles": 272351,
+        "geometries": 372,
+        "textures": 196,
+        "programs": 41,
+        "sceneObjects": 1819,
+        "skinnedMeshes": 99,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 99.3,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:24:17.099Z",
+        "windowFrames": 42
+      },
+      {
+        "fps": 54.4,
+        "frameMsAvg": 18.39,
+        "frameMsP95": 24.1,
+        "drawCalls": 269,
+        "triangles": 270911,
+        "geometries": 372,
+        "textures": 196,
+        "programs": 41,
+        "sceneObjects": 1819,
+        "skinnedMeshes": 99,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 99.5,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:24:20.121Z",
+        "windowFrames": 55
+      },
+      {
+        "fps": 45.4,
+        "frameMsAvg": 22.03,
+        "frameMsP95": 37.5,
+        "drawCalls": 269,
+        "triangles": 270911,
+        "geometries": 372,
+        "textures": 196,
+        "programs": 41,
+        "sceneObjects": 1819,
+        "skinnedMeshes": 99,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 106.9,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:24:22.136Z",
+        "windowFrames": 46
+      },
+      {
+        "fps": 37.5,
+        "frameMsAvg": 26.66,
+        "frameMsP95": 43.3,
+        "drawCalls": 270,
+        "triangles": 272351,
+        "geometries": 372,
+        "textures": 196,
+        "programs": 41,
+        "sceneObjects": 1819,
+        "skinnedMeshes": 99,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 100.9,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:24:25.152Z",
+        "windowFrames": 38
+      },
+      {
+        "fps": 46.8,
+        "frameMsAvg": 21.39,
+        "frameMsP95": 26.6,
+        "drawCalls": 269,
+        "triangles": 270911,
+        "geometries": 372,
+        "textures": 196,
+        "programs": 41,
+        "sceneObjects": 1819,
+        "skinnedMeshes": 99,
+        "lights": 7,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 106.1,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T19:24:27.158Z",
+        "windowFrames": 47
+      }
+    ]
+  },
+  "screenshots": [
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/01_overview_default.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_third_person.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_cinematic.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_character_focus.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_workstation.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_top_down.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_eye_level.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_meeting.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/02_cam_neural_core.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_orion_full_body.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_orion_face_closeup.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_orion_desk.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_atlas_full_body.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_atlas_face_closeup.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_atlas_desk.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_tukaram_full_body.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_tukaram_face_closeup.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_tukaram_desk.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_shrushti_full_body.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_shrushti_face_closeup.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/verification_3759/03_shrushti_desk.png"
+  ],
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "agents": [],
+  "debug": {
+    "quality": "high",
+    "cameraMode": "overview",
+    "charCount": 0
+  },
+  "finishedAt": "2026-12-07T19:26:55.477Z"
+}
