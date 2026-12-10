@@ -1,0 +1,437 @@
+{
+  "tag": "task_3759_phase2",
+  "url": "http://127.0.0.1:1420/",
+  "startedAt": "2026-12-07T22:35:27.480Z",
+  "gl": {
+    "supported": true,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "maxTex": 16384
+  },
+  "consoleErrors": [],
+  "consoleWarnings": [],
+  "exceptions": [],
+  "failedRequests": [],
+  "steps": [
+    {
+      "name": "open Living World",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stats probe published",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera third_person",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera cinematic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera character_focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera workstation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera top_down",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera eye_level",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera meeting",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera neural_core",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quality low",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality medium",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality high",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "quality cinematic",
+      "ok": false,
+      "detail": "button not present"
+    },
+    {
+      "name": "select employee ORION",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee ATLAS",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee TUKARAM",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee SHRUSHTI",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee AEGIS",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee SAGE",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee NOVA",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "select employee ECHO",
+      "ok": false,
+      "detail": "not found"
+    },
+    {
+      "name": "floor navigate G",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 1",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 2",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 3",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 4",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 5",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 6",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 7",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 8",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 9",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "floor navigate 10",
+      "ok": false,
+      "detail": "no debug API"
+    },
+    {
+      "name": "employee identity persistence",
+      "ok": false,
+      "detail": "could not select employee"
+    },
+    {
+      "name": "enter visitor mode",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "visitor floor 0",
+      "detail": "no debug API"
+    },
+    {
+      "name": "visitor floor 5",
+      "detail": "no debug API"
+    },
+    {
+      "name": "visitor floor 9",
+      "detail": "no debug API"
+    },
+    {
+      "name": "visitor floor 10",
+      "detail": "no debug API"
+    },
+    {
+      "name": "backend task dispatch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backend meeting lifecycle",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "stats": {
+    "default_overview": [
+      {
+        "fps": 23.1,
+        "frameMsAvg": 43.21,
+        "frameMsP95": 47.1,
+        "drawCalls": 577,
+        "triangles": 1115946,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 139.9,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:36:01.658Z",
+        "windowFrames": 24
+      },
+      {
+        "fps": 23.8,
+        "frameMsAvg": 41.93,
+        "frameMsP95": 44.6,
+        "drawCalls": 577,
+        "triangles": 1115946,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 135,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:36:03.683Z",
+        "windowFrames": 24
+      },
+      {
+        "fps": 22.7,
+        "frameMsAvg": 44.01,
+        "frameMsP95": 49.6,
+        "drawCalls": 577,
+        "triangles": 1115946,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 138.1,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:36:06.737Z",
+        "windowFrames": 23
+      },
+      {
+        "fps": 25.4,
+        "frameMsAvg": 39.38,
+        "frameMsP95": 42.6,
+        "drawCalls": 577,
+        "triangles": 1115946,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 136.3,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:36:08.781Z",
+        "windowFrames": 26
+      },
+      {
+        "fps": 26,
+        "frameMsAvg": 38.52,
+        "frameMsP95": 41,
+        "drawCalls": 577,
+        "triangles": 1115946,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 147.9,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:36:11.833Z",
+        "windowFrames": 26
+      }
+    ],
+    "visitor_mode": [
+      {
+        "fps": 33.5,
+        "frameMsAvg": 29.88,
+        "frameMsP95": 32.3,
+        "drawCalls": 191,
+        "triangles": 639764,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 99.1,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:37:12.239Z",
+        "windowFrames": 34
+      },
+      {
+        "fps": 31.9,
+        "frameMsAvg": 31.36,
+        "frameMsP95": 33.3,
+        "drawCalls": 195,
+        "triangles": 639792,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 114.1,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:37:14.269Z",
+        "windowFrames": 32
+      },
+      {
+        "fps": 30.5,
+        "frameMsAvg": 32.78,
+        "frameMsP95": 36.1,
+        "drawCalls": 195,
+        "triangles": 639792,
+        "geometries": 304,
+        "textures": 149,
+        "programs": 66,
+        "sceneObjects": 1831,
+        "skinnedMeshes": 99,
+        "lights": 8,
+        "shadowCastingLights": 1,
+        "jsHeapMB": 102.3,
+        "jsHeapLimitMB": 4192,
+        "dpr": 1.5,
+        "sampledAt": "2026-12-07T22:37:16.303Z",
+        "windowFrames": 31
+      }
+    ]
+  },
+  "screenshots": [
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/01_overview_default.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_third_person.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_cinematic.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_character_focus.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_workstation.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_top_down.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_eye_level.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_meeting.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/02_cam_neural_core.png",
+    "/Users/tukaramgore/Projects/NEURON/docs/living_world/task_3759_phase2/06_visitor_mode.png"
+  ],
+  "backendVerification": {
+    "taskDispatch": {
+      "ok": true,
+      "employeeId": "titan-emp-011",
+      "employeeName": "Priya al-Mansoor",
+      "beforeCompleted": 2,
+      "afterCompleted": 3,
+      "taskStatus": "completed",
+      "employeeStatus": "idle",
+      "events": [
+        "company_task_started",
+        "company_message_posted",
+        "company_task_completed",
+        "company_project_updated",
+        "company_message_posted",
+        "company_message_posted",
+        "company_message_posted",
+        "company_message_posted",
+        "company_meeting_started",
+        "company_meeting_ended",
+        "company_task_started",
+        "company_task_completed",
+        "company_project_updated"
+      ]
+    },
+    "meetingLifecycle": {
+      "ok": true,
+      "meetingId": "cmeet-b32aace951",
+      "floor": 9,
+      "participantCount": 8,
+      "duringStatus": "communicating",
+      "afterStatus": "idle",
+      "activeAfterCount": 0
+    }
+  },
+  "floorNavigation": {},
+  "employeePersistence": {
+    "ok": false,
+    "reason": "could not select employee"
+  },
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "debug": {
+    "quality": "high",
+    "cameraMode": "overview",
+    "camDistance": 1,
+    "camFov": 44,
+    "getCharacters": {}
+  },
+  "finishedAt": "2026-12-07T22:37:23.568Z"
+}
