@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncio
+
 from fastapi import APIRouter, Cookie, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.auth.service import AuthError
-from backend.core.exceptions import NeuronError
+from backend.cognitive.model_discovery import discover_free_models
+from backend.company.employee_model_service import EmployeeModelService
+from backend.company.workforce_engine import TaskType, TaskStatus
+from backend.core.exceptions import NeuronError, ResourceNotFoundError
 
 router = APIRouter(prefix="/api/v1/company", tags=["company"])
 
@@ -241,6 +246,16 @@ def pause_company_employee(
             metadata={"employee_id": emp_id, "is_paused": 1, "status": "paused"},
             emitting_user_id="local" if scope == "default" else scope,
         )
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if audit_logger:
+        from backend.autonomous.audit_logger import AuditEventType, AuditSeverity
+        audit_logger.log_event(
+            event_type=AuditEventType.SECURITY_ALERT,
+            severity=AuditSeverity.INFO,
+            employee_id=emp_id,
+            outcome="success",
+            payload={"employee_id": emp_id, "is_paused": True},
+        )
     return res
 
 
@@ -260,6 +275,16 @@ def resume_company_employee(
             source_entity=emp_id,
             metadata={"employee_id": emp_id, "is_paused": 0, "status": res.get("status", "idle")},
             emitting_user_id="local" if scope == "default" else scope,
+        )
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if audit_logger:
+        from backend.autonomous.audit_logger import AuditEventType, AuditSeverity
+        audit_logger.log_event(
+            event_type=AuditEventType.SECURITY_ALERT,
+            severity=AuditSeverity.INFO,
+            employee_id=emp_id,
+            outcome="success",
+            payload={"employee_id": emp_id, "is_paused": False},
         )
     return res
 
@@ -701,3 +726,660 @@ def export_company_sft_dataset(
         user_scope=user_scope,
         min_score=min_score,
     )
+
+
+@router.get("/living-world/activity")
+def get_living_world_activity(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get real-time work activity for Living World 3D visualization."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    bridge = getattr(request.app.state, "living_world_bridge", None)
+    if bridge:
+        return bridge.get_visual_state()
+
+    # Fallback to simulated data
+    from backend.company.catalog import COMPANY_DEPARTMENTS
+    from backend.autonomous.living_world_bridge import get_simulated_activity
+
+    depts = request.app.state.company_registry.list_departments(user_scope=scope)
+    return get_simulated_activity(depts)
+
+
+@router.get("/living-world/floor/{floor_number}")
+def get_living_world_floor_activity(
+    floor_number: int,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get activity for a specific floor."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    bridge = getattr(request.app.state, "living_world_bridge", None)
+    if bridge:
+        return bridge.get_floor_activity(floor_number)
+
+    from backend.company.catalog import COMPANY_DEPARTMENTS
+    depts = request.app.state.company_registry.list_departments(user_scope=scope)
+    floor_depts = [d for d in depts if d.get("floor_number") == floor_number]
+    from backend.autonomous.living_world_bridge import get_simulated_activity
+    simulated = get_simulated_activity(floor_depts)
+    return {
+        "floor_number": floor_number,
+        "departments": {k: {
+            "department_id": k,
+            "active_employees": v["active_employees"],
+            "total_employees": v["total_employees"],
+            "build_status": v["build_status"],
+            "test_status": v["test_status"],
+            "deploy_status": v["deploy_status"],
+            "security_alerts": v["security_alerts"],
+        } for k, v in simulated.items()},
+    }
+
+
+# Audit Logger Endpoints
+@router.get("/audit/events")
+def get_audit_events(
+    request: Request,
+    employee_id: str | None = None,
+    department_id: str | None = None,
+    project_id: str | None = None,
+    event_type: str | None = None,
+    severity: str | None = None,
+    start_time: str | None = None,
+    end_time: str | None = None,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Query audit events with filters."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if not audit_logger:
+        return {"events": [], "total": 0}
+
+    from backend.autonomous.audit_logger import AuditEventType, AuditSeverity
+
+    event_type_enum = None
+    if event_type:
+        try:
+            event_type_enum = AuditEventType(event_type)
+        except ValueError:
+            event_type_enum = None  # Invalid event type -> return no matches
+    severity_enum = None
+    if severity:
+        try:
+            severity_enum = AuditSeverity(severity)
+        except ValueError:
+            severity_enum = None
+
+    events = audit_logger.get_events(
+        employee_id=employee_id,
+        department_id=department_id,
+        project_id=project_id,
+        event_type=event_type_enum,
+        severity=severity_enum,
+        start_time=start_time,
+        end_time=end_time,
+        limit=limit,
+    )
+
+    return {
+        "events": [{
+            "event_id": e.event_id,
+            "event_type": e.event_type.value,
+            "severity": e.severity.value,
+            "timestamp": e.timestamp,
+            "employee_id": e.employee_id,
+            "department_id": e.department_id,
+            "project_id": e.project_id,
+            "task_id": e.task_id,
+            "correlation_id": e.correlation_id,
+            "payload": e.payload,
+            "duration_ms": e.duration_ms,
+            "outcome": e.outcome,
+            "metadata": e.metadata,
+        } for e in events],
+        "total": len(events),
+    }
+
+
+@router.get("/audit/summary")
+def get_audit_summary(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get audit summary statistics."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if not audit_logger:
+        return {"total_events": 0}
+
+    return audit_logger.get_audit_summary()
+
+
+@router.get("/audit/employee/{employee_id}/metrics")
+def get_employee_audit_metrics(
+    employee_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get performance metrics for an employee."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if not audit_logger:
+        return {}
+
+    metrics = audit_logger.get_employee_metrics(employee_id)
+    if not metrics:
+        return {}
+
+    return {
+        "employee_id": metrics.employee_id,
+        "department_id": metrics.department_id,
+        "period_start": metrics.period_start,
+        "period_end": metrics.period_end,
+        "tasks_completed": metrics.tasks_completed,
+        "tasks_failed": metrics.tasks_failed,
+        "total_duration_ms": metrics.total_duration_ms,
+        "tools_invoked": metrics.tools_invoked,
+        "tools_failed": metrics.tools_failed,
+        "plans_executed": metrics.plans_executed,
+        "plans_failed": metrics.plans_failed,
+        "avg_task_duration_ms": metrics.avg_task_duration_ms,
+        "success_rate": metrics.success_rate,
+        "skill_verifications": metrics.skill_verifications,
+        "security_incidents": metrics.security_incidents,
+        "approvals_requested": metrics.approvals_requested,
+        "approvals_granted": metrics.approvals_granted,
+    }
+
+
+@router.get("/audit/department/{department_id}/metrics")
+def get_department_audit_metrics(
+    department_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get performance metrics for a department."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if not audit_logger:
+        return {}
+
+    metrics = audit_logger.get_department_metrics(department_id)
+    if not metrics:
+        return {}
+
+    return {
+        "department_id": metrics.department_id,
+        "period_start": metrics.period_start,
+        "period_end": metrics.period_end,
+        "total_employees": metrics.total_employees,
+        "active_employees": metrics.active_employees,
+        "tasks_completed": metrics.tasks_completed,
+        "tasks_failed": metrics.tasks_failed,
+        "projects_completed": metrics.projects_completed,
+        "projects_active": metrics.projects_active,
+        "avg_task_duration_ms": metrics.avg_task_duration_ms,
+        "department_success_rate": metrics.department_success_rate,
+        "tool_usage": metrics.tool_usage,
+        "top_performers": metrics.top_performers,
+    }
+
+
+@router.get("/audit/export")
+def export_audit_trail(
+    request: Request,
+    format: str = "json",
+    employee_id: str | None = None,
+    department_id: str | None = None,
+    project_id: str | None = None,
+    event_type: str | None = None,
+    severity: str | None = None,
+    start_time: str | None = None,
+    end_time: str | None = None,
+    limit: int = 1000,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Export audit trail in specified format."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    audit_logger = getattr(request.app.state, "audit_logger", None)
+    if not audit_logger:
+        return {"data": ""}
+
+    from backend.autonomous.audit_logger import AuditEventType, AuditSeverity
+
+    filters = {
+        "employee_id": employee_id,
+        "department_id": department_id,
+        "project_id": project_id,
+        "event_type": AuditEventType(event_type) if event_type else None,
+        "severity": AuditSeverity(severity) if severity else None,
+        "start_time": start_time,
+        "end_time": end_time,
+        "limit": limit,
+    }
+
+    data = audit_logger.export_audit_trail(format=format, filters=filters)
+    return {"data": data, "format": format}
+
+
+# --------------------------------------------------------------------------- Workforce Engine routes (TITAN X 120 employees)
+
+class WorkforceActivateRequest(BaseModel):
+    user_scope: str = "default"
+
+
+@router.post("/workforce/activate")
+def activate_workforce(
+    payload: WorkforceActivateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Assign verified free models to all 120 employees and mark them ready.
+
+    Does not recreate or duplicate employees. Reads the existing registry.
+    """
+    ems: EmployeeModelService = request.app.state.employee_model_service
+    emps = request.app.state.company_registry.list_employees(
+        user_scope=payload.user_scope, limit=120
+    )
+    configured = 0
+    errors: list[str] = []
+    for e in emps:
+        try:
+            ems.assign_employee(
+                employee_id=str(e["id"]),
+                user_scope=payload.user_scope,
+                is_active=True,
+            )
+            configured += 1
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{e['id']}: {exc}")
+    return {
+        "status": "activated" if configured == len(emps) else "partial",
+        "employees_total": len(emps),
+        "configured": configured,
+        "errors": errors,
+    }
+
+
+class EmployeeTaskRequest(BaseModel):
+    assigned_employee_id: str
+    title: str = Field(..., min_length=1, max_length=300)
+    description: str = Field(..., min_length=1, max_length=3000)
+    project_id: str | None = None
+    task_type: str = Field(default="inference", pattern="^(inference|deterministic|collaboration)$")
+    priority: int = Field(default=5, ge=0, le=10)
+    depends_on: list[str] = Field(default_factory=list)
+    preferred_model_id: str | None = None
+    require_approval: bool = False
+
+
+class EmployeeModelAssignRequest(BaseModel):
+    employee_id: str
+    primary_model_id: str | None = None
+    fallback_model_id: str | None = None
+    role_category: str | None = None
+    task_permissions: list[str] = Field(default_factory=list)
+    is_active: bool = True
+
+
+@router.get("/workforce/employees/{emp_id}/model")
+def get_employee_model(
+    emp_id: str,
+    request: Request,
+    user_scope: str = "default",
+) -> dict[str, Any]:
+    ems: EmployeeModelService = request.app.state.employee_model_service
+    try:
+        assign = ems.get_assignment(emp_id, user_scope=user_scope)
+        return assign.to_dict()
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/workforce/employees/{emp_id}/model")
+def set_employee_model(
+    emp_id: str,
+    payload: EmployeeModelAssignRequest,
+    request: Request,
+    user_scope: str = "default",
+) -> dict[str, Any]:
+    ems: EmployeeModelService = request.app.state.employee_model_service
+    try:
+        assign = ems.assign_employee(
+            employee_id=emp_id,
+            user_scope=user_scope,
+            primary_model_id=payload.primary_model_id,
+            fallback_model_id=payload.fallback_model_id,
+            role_category=payload.role_category,
+            task_permissions=payload.task_permissions,
+            is_active=payload.is_active,
+        )
+        return assign.to_dict()
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except NeuronError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+@router.post("/workforce/tasks", status_code=201)
+def dispatch_workforce_task(
+    payload: EmployeeTaskRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    engine = request.app.state.workforce_engine
+    try:
+        task_type = TaskType(payload.task_type)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid task_type.")
+    result = asyncio_run(engine.dispatch_task(
+        user_scope=scope,
+        assigned_employee_id=payload.assigned_employee_id,
+        title=payload.title,
+        description=payload.description,
+        project_id=payload.project_id,
+        task_type=task_type,
+        priority=payload.priority,
+        depends_on=payload.depends_on,
+        preferred_model_id=payload.preferred_model_id,
+        require_approval=payload.require_approval,
+    ))
+    return result
+
+
+@router.get("/workforce/tasks/{task_id}")
+def get_workforce_task(task_id: str, request: Request) -> dict[str, Any]:
+    engine = request.app.state.workforce_engine
+    try:
+        return engine.get_task(task_id)
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/workforce/tasks")
+def list_workforce_tasks(
+    request: Request,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    engine = request.app.state.workforce_engine
+    return engine.list_tasks(user_scope=scope, limit=limit)
+
+
+@router.post("/workforce/tasks/{task_id}/cancel")
+def cancel_workforce_task(
+    task_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    engine = request.app.state.workforce_engine
+    try:
+        return engine.cancel_task(task_id, user_scope=scope)
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/workforce/inference-log")
+def list_inference_log(
+    request: Request,
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    db = request.app.state.db_manager
+    with db.connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM company_inference_log
+            WHERE user_scope = ?
+            ORDER BY created_at DESC
+            LIMIT ?;
+            """,
+            (scope, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/workforce/inference-log", status_code=201)
+def record_inference_log(
+    payload: dict[str, Any],
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    db = request.app.state.db_manager
+    import uuid as _uuid
+    log_id = f"inf-{_uuid.uuid4().hex[:12]}"
+    with db.transaction() as conn:
+        conn.execute(
+            """
+            INSERT INTO company_inference_log (
+                id, user_scope, employee_id, task_id, provider_name, model_id,
+                is_free_tier, cost_usd, prompt_tokens, completion_tokens,
+                latency_ms, status, error_message, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """,
+            (
+                log_id,
+                scope,
+                payload.get("employee_id"),
+                payload.get("task_id"),
+                payload.get("provider_name", ""),
+                payload.get("model_id", ""),
+                1 if payload.get("is_free_tier", True) else 0,
+                float(payload.get("cost_usd", 0.0)),
+                int(payload.get("prompt_tokens", 0)),
+                int(payload.get("completion_tokens", 0)),
+                float(payload.get("latency_ms", 0.0)),
+                payload.get("status", "success"),
+                payload.get("error_message"),
+            ),
+        )
+    return {"id": log_id, "status": "recorded"}
+
+
+@router.get("/workforce/status")
+def get_workforce_status(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    engine = request.app.state.workforce_engine
+    reg = request.app.state.online_registry
+    providers = reg.list_providers()
+    models = [m.to_dict() for m in reg.list_available_models(include_paid=False)]
+    antigravity_configured = any(
+        "antigravity" in (p.get("name", "") + p.get("base_url", "")).lower()
+        for p in providers
+    )
+    return {
+        "providers": providers,
+        "free_models_count": len(models),
+        "free_only_enforced": True,
+        "local_model_required": False,
+        "antigravity_ai_enabled": antigravity_configured,
+    }
+# --------------------------------------------------------------------------- Model Discovery routes (TITAN X Model Intelligence)
+
+class ModelDiscoverRequest(BaseModel):
+    search: str = ""
+    limit: int = Field(default=50, ge=1, le=200)
+    include_ollama: bool = True
+    timeout: float = Field(default=30.0, ge=5.0, le=120.0)
+
+
+@router.get("/models/discover")
+def discover_free_models_route(
+    request: Request,
+    search: str = "",
+    limit: int = 50,
+    include_ollama: bool = True,
+    timeout: float = 30.0,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Discover free AI models from Hugging Face and Ollama.
+
+    Evaluates license, size, quantization, memory, context window, capabilities,
+    and hardware compatibility. Only free-tier models are returned.
+    """
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+
+    async def _run() -> list[dict[str, Any]]:
+        models = await discover_free_models(
+            hf_search=search,
+            hf_limit=limit,
+            include_ollama=include_ollama,
+            timeout=timeout,
+        )
+        return [m.to_local_capability().to_dict() for m in models]
+
+    result = asyncio_run(_run())
+    return {"models": result, "count": len(result), "free_only": True}
+
+
+@router.get("/inference/pool/status")
+def get_inference_pool_status(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get inference pool status (shared bounded-concurrency workers)."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    pool = getattr(request.app.state, "inference_pool", None)
+    if not pool:
+        return {"error": "Inference pool not initialized"}
+    return pool.get_pool_status()
+
+
+@router.get("/inference/pool/requests")
+def list_inference_pool_requests(
+    request: Request,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> list[dict[str, Any]]:
+    """List inference pool requests."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    pool = getattr(request.app.state, "inference_pool", None)
+    if not pool:
+        return []
+    return pool.list_requests(limit=limit)
+
+
+@router.get("/inference/pool/requests/{request_id}")
+def get_inference_pool_request(
+    request_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Get a specific inference pool request."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    pool = getattr(request.app.state, "inference_pool", None)
+    if not pool:
+        raise HTTPException(status_code=404, detail="Inference pool not initialized")
+    try:
+        return pool.get_request(request_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/inference/pool/requests/{request_id}/cancel")
+def cancel_inference_pool_request(
+    request_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Cancel an inference pool request."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+    pool = getattr(request.app.state, "inference_pool", None)
+    if not pool:
+        raise HTTPException(status_code=404, detail="Inference pool not initialized")
+    return pool.cancel(request_id)
+
+
+# --------------------------------------------------------------------------- Local Provider Health
+
+@router.get("/inference/providers/local/health")
+def get_local_provider_health(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    neuron_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Health check for local inference providers (llama.cpp, Ollama, MLX, ONNX)."""
+    scope = _resolve_user_scope(request, authorization, neuron_session)
+
+    async def _run() -> dict[str, Any]:
+        from backend.cognitive.local_providers import (
+            LlamaCppAdapter,
+            OllamaAdapter,
+            MLXAdapter,
+            ONNXAdapter,
+        )
+
+        adapters = []
+        # llama.cpp
+        try:
+            a = LlamaCppAdapter(model_id="llama-3.2-3b-instruct")
+            adapters.append(await a.health_check())
+        except Exception as exc:
+            adapters.append({"adapter": "llama-cpp", "healthy": False, "error": str(exc)})
+        # Ollama
+        try:
+            a = OllamaAdapter(model_id="llama3.2:3b")
+            adapters.append(await a.health_check())
+        except Exception as exc:
+            adapters.append({"adapter": "ollama", "healthy": False, "error": str(exc)})
+        # MLX
+        try:
+            a = MLXAdapter(model_id="mlx-community/Llama-3.2-3B-Instruct-4bit")
+            adapters.append(await a.health_check())
+        except Exception as exc:
+            adapters.append({"adapter": "mlx", "healthy": False, "error": str(exc)})
+        # ONNX
+        try:
+            a = ONNXAdapter(model_id="llama-3.2-3b", model_path="/models/llama-3.2-3b.onnx")
+            adapters.append(await a.health_check())
+        except Exception as exc:
+            adapters.append({"adapter": "onnx", "healthy": False, "error": str(exc)})
+
+        return {"providers": adapters, "free_only": True}
+
+    return asyncio_run(_run())
+
+
+def asyncio_run(coro) -> Any:
+    """Run a coroutine from a sync FastAPI route (threadpool thread)."""
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    if loop.is_running():
+        import concurrent.futures
+
+        return asyncio.run_coroutine_threadsafe(coro, loop).result()
+    return asyncio.run(coro)
+

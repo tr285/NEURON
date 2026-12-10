@@ -20,6 +20,7 @@ import type {
   IntelligenceMetrics,
   OverviewResponse,
 } from "../lib/types";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 interface OverviewPageProps {
   overview: OverviewResponse | null;
@@ -56,17 +57,24 @@ export function OverviewPage({
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
 
   useEffect(() => {
-    void Promise.all([
-      fetchIntelligenceMetrics(),
-      fetchIntelligenceCache(),
-      fetchDashboardSummary(),
-    ])
-      .then(([m, c, s]) => {
-        setMetrics(m);
-        setCacheStats(c);
-        setSummary(s);
-      })
-      .catch(() => {});
+    const loadData = async () => {
+      try {
+        const [m, c, s] = await Promise.allSettled([
+          fetchIntelligenceMetrics(),
+          fetchIntelligenceCache(),
+          fetchDashboardSummary(),
+        ]);
+        if (m.status === "fulfilled") setMetrics(m.value);
+        else recordDiagnostic("warn", `Intelligence metrics failed: ${m.reason instanceof Error ? m.reason.message : "Unknown"}`);
+        if (c.status === "fulfilled") setCacheStats(c.value);
+        else recordDiagnostic("warn", `Intelligence cache failed: ${c.reason instanceof Error ? c.reason.message : "Unknown"}`);
+        if (s.status === "fulfilled") setSummary(s.value);
+        else recordDiagnostic("warn", `Dashboard summary failed: ${s.reason instanceof Error ? s.reason.message : "Unknown"}`);
+      } catch (err) {
+        recordDiagnostic("warn", `Dashboard data load failed: ${err instanceof Error ? err.message : "Unknown"}`);
+      }
+    };
+    void loadData();
   }, [overview]);
   if (loading && !overview) {
     return (

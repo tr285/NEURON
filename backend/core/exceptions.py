@@ -70,10 +70,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 
     @app.exception_handler(NeuronError)
-    async def handle_neuron_error(_request: Request, exc: NeuronError) -> JSONResponse:
+    async def handle_neuron_error(request: Request, exc: NeuronError) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", "unknown")
         logger.warning(
             "NeuronError handled",
-            extra={"extra_data": {"code": exc.code, "status": exc.status_code, "message": exc.message}},
+            extra={"extra_data": {"request_id": request_id, "code": exc.code, "status": exc.status_code, "message": exc.message}},
         )
         return JSONResponse(
             status_code=exc.status_code,
@@ -82,12 +83,14 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "code": exc.code,
                     "message": exc.message,
                     "details": exc.details,
+                    "request_id": request_id,
                 }
             },
         )
 
     @app.exception_handler(RequestValidationError)
-    async def handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", "unknown")
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
@@ -95,13 +98,19 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "code": "VALIDATION_ERROR",
                     "message": "Request validation failed",
                     "details": {"errors": exc.errors()},
+                    "request_id": request_id,
                 }
             },
         )
 
     @app.exception_handler(Exception)
-    async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled exception occurred", exc_info=exc)
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", "unknown")
+        logger.exception(
+            "Unhandled exception occurred",
+            exc_info=exc,
+            extra={"extra_data": {"request_id": request_id}},
+        )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
@@ -109,6 +118,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "code": "INTERNAL_SERVER_ERROR",
                     "message": "An unexpected internal error occurred.",
                     "details": {},
+                    "request_id": request_id,
                 }
             },
         )

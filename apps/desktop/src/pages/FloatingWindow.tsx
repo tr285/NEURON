@@ -3,6 +3,7 @@ import { Brain, Check, Copy, Maximize2, Pin, Search } from "lucide-react";
 import { fetchProjects, prepareTaskContext, searchMemories } from "../lib/api";
 import { setFloatingAlwaysOnTop, showMainWindow, toggleFloatingWindow } from "../lib/tauri";
 import type { ContextPackage, MemoryItem, ProjectSummary } from "../lib/types";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 export function FloatingWindow() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -20,7 +21,9 @@ export function FloatingWindow() {
         setProjects(list);
         if (list.length > 0) setProjectId(list[0].id);
       })
-      .catch(() => {});
+      .catch((err) => {
+        recordDiagnostic("warn", `Floating window projects fetch failed: ${err instanceof Error ? err.message : "Unknown"}`);
+      });
   }, []);
 
   const handleAskOrContext = async (e: React.FormEvent) => {

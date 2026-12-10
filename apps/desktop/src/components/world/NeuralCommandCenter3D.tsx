@@ -3,18 +3,9 @@ import { useFrame } from "@react-three/fiber";
 import { Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { CompanyDashboard, CompanyDepartment } from "../../lib/api";
+import { COMMAND_SCREENS, type CommandModuleId } from "./commandScreens";
 
-export type CommandModuleId =
-  | "orchestrator"
-  | "coordination"
-  | "workflows"
-  | "departments"
-  | "comms"
-  | "health"
-  | "governance"
-  | "voice"
-  | "memory"
-  | "analytics";
+export { COMMAND_SCREENS, type CommandModuleId };
 
 export interface NeuralCommandCenter3DProps {
   animateEnvironment: boolean;
@@ -29,24 +20,6 @@ export interface NeuralCommandCenter3DProps {
 
 const ROOM_RADIUS = 22;
 const ROOM_HEIGHT = 12;
-
-export const COMMAND_SCREENS: Array<{
-  id: CommandModuleId;
-  title: string;
-  subtitle: string;
-  accent: string;
-}> = [
-  { id: "orchestrator", title: "SELF-THINKING ORCHESTRATOR", subtitle: "CEO DAG · Hugging Face & Multi-Provider", accent: "#48DDF5" },
-  { id: "coordination", title: "AGENT COORDINATION", subtitle: "120-Employee Registry · Live Dispatch", accent: "#3987FF" },
-  { id: "workflows", title: "WORKFLOW MONITORING", subtitle: "Active Pipelines & Approval Gates", accent: "#55D69E" },
-  { id: "departments", title: "DEPARTMENT PERFORMANCE", subtitle: "12 Operational Divisions · Floors 0–10", accent: "#48DDF5" },
-  { id: "comms", title: "LIVE COMMUNICATIONS", subtitle: "Controlled Channels & Executive Sync", accent: "#38bdf8" },
-  { id: "health", title: "SYSTEM HEALTH", subtitle: "FastAPI · SQLite WAL · WebSocket", accent: "#55D69E" },
-  { id: "governance", title: "GOVERNANCE & SECURITY", subtitle: "Super Admin · RBAC · Audit Trail", accent: "#F2A65A" },
-  { id: "voice", title: "PRIORITY VOICE SCHEDULER", subtitle: "25 Neural Voices · Interrupt Queue", accent: "#3987FF" },
-  { id: "memory", title: "MEMORY & SELF-LEARNING", subtitle: "8-Stage Pipeline · Frontier Playbooks", accent: "#48DDF5" },
-  { id: "analytics", title: "COMPANY ANALYTICS", subtitle: "Mastery Tiers · Throughput Metrics", accent: "#38bdf8" },
-];
 
 function buildScreenTexture(
   title: string,
@@ -175,7 +148,7 @@ export function NeuralCommandCenter3D({
       workflows: [`${completedTasks} Done`, `${pendingGates} Approval Gates`],
       departments: [`${departments.length || 12} Depts`, "Floors 0–10 Synced"],
       comms: [`${messagesTotal} Msgs`, "Channels Online"],
-      health: ["HEALTHY", "SQLite WAL v16"],
+      health: ["HEALTHY", "SQLite WAL v17"],
       governance: ["ENFORCED", "RBAC + Audit"],
       voice: ["25 Voices", "Priority Queue"],
       memory: [`${lessonsTotal} Lessons`, "8-Stage Verified"],

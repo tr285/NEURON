@@ -28,6 +28,7 @@ import type {
   CodingTaskRecord,
   McpHandshakeTestResult,
 } from "../lib/types";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 export function AntigravityPage() {
   const [status, setStatus] = useState<AntigravityStatusResponse | null>(null);
@@ -41,19 +42,46 @@ export function AntigravityPage() {
 
   const load = useCallback(async () => {
     try {
-      const [data, provData, usageData, taskList] = await Promise.all([
+      const [data, provData, usageData, taskList] = await Promise.allSettled([
         fetchAntigravityStatus(),
-        fetchAiProvidersStatus().catch(() => null),
-        fetchAiUsage().catch(() => null),
-        fetchCodingTasks().catch(() => []),
+        fetchAiProvidersStatus(),
+        fetchAiUsage(),
+        fetchCodingTasks(),
       ]);
-      setStatus(data);
-      setAiStatus(provData);
-      setAiUsage(usageData);
-      setTasks(taskList);
-      setError(null);
+
+      if (data.status === "fulfilled") {
+        setStatus(data.value);
+        setError(null);
+      } else {
+        const msg = data.reason instanceof Error ? data.reason.message : "Failed to fetch Antigravity status";
+        setError(msg);
+        recordDiagnostic("warn", `Antigravity status failed: ${msg}`);
+      }
+
+      if (provData.status === "fulfilled") {
+        setAiStatus(provData.value);
+      } else {
+        setAiStatus(null);
+        recordDiagnostic("warn", `AI providers status failed: ${provData.reason instanceof Error ? provData.reason.message : "Unknown"}`);
+      }
+
+      if (usageData.status === "fulfilled") {
+        setAiUsage(usageData.value);
+      } else {
+        setAiUsage(null);
+        recordDiagnostic("warn", `AI usage failed: ${usageData.reason instanceof Error ? usageData.reason.message : "Unknown"}`);
+      }
+
+      if (taskList.status === "fulfilled") {
+        setTasks(taskList.value);
+      } else {
+        setTasks([]);
+        recordDiagnostic("warn", `Coding tasks failed: ${taskList.reason instanceof Error ? taskList.reason.message : "Unknown"}`);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load Antigravity status");
+      const msg = err instanceof Error ? err.message : "Failed to load Antigravity status";
+      setError(msg);
+      recordDiagnostic("warn", `Antigravity load failed: ${msg}`);
     }
   }, []);
 

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { HQ_FLOOR_HEIGHT } from "./hqGeometry";
+import { resolveFloorCollision } from "./hqFloorNavigation";
 
 export interface UnifiedVisitorControllerProps {
   active: boolean;
@@ -35,8 +36,8 @@ export function UnifiedVisitorController({
   onEscape,
 }: UnifiedVisitorControllerProps) {
   const { camera, gl } = useThree();
-  const posRef = useRef(new THREE.Vector3(0, EYE_HEIGHT + 0.3, 21.5));
-  const yawRef = useRef(0); // 0 = facing North (-Z) straight into Reception & Grand Atrium
+  const posRef = useRef(new THREE.Vector3(0, EYE_HEIGHT + 0.3, 11.4));
+  const yawRef = useRef(0); // 0 = facing North (-Z) straight into Grand Atrium, Pool, Fountain & Waterfalls
   const pitchRef = useRef(0.05);
   const velYRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
@@ -52,9 +53,9 @@ export function UnifiedVisitorController({
     if (teleportTarget) {
       posRef.current.set(teleportTarget[0], teleportTarget[1], teleportTarget[2]);
     } else if (activeFloor === 0) {
-      posRef.current.set(0, floorY, 21.5);
+      posRef.current.set(0, floorY, 11.4);
       yawRef.current = 0;
-      pitchRef.current = 0.05;
+      pitchRef.current = 0.04;
     } else {
       // Spawn cleanly on the sunlit North Atrium Balcony overlooking the Grand Canyon on Floors 1..10
       posRef.current.set(0, floorY, -11.8);
@@ -140,8 +141,18 @@ export function UnifiedVisitorController({
 
       if (move.lengthSq() > 0) {
         move.normalize().multiplyScalar(speed * dt);
-        posRef.current.x = THREE.MathUtils.clamp(posRef.current.x + move.x, -32.5, 32.5);
-        posRef.current.z = THREE.MathUtils.clamp(posRef.current.z + move.z, -19.5, 42.0);
+        const candidateX = posRef.current.x + move.x;
+        const candidateZ = posRef.current.z + move.z;
+        const resolved = resolveFloorCollision(
+          activeFloor,
+          posRef.current.x,
+          posRef.current.z,
+          candidateX,
+          candidateZ,
+          activeFloor === 0
+        );
+        posRef.current.x = resolved.x;
+        posRef.current.z = resolved.z;
       }
 
       // Gravity & smooth floor clamping

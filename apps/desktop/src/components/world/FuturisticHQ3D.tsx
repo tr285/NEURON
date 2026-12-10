@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
-import type { CompanyDashboard, CompanyEmployee, CompanyFloor } from "../../lib/api";
+import type { ActiveCompanyMeeting, CompanyDashboard, CompanyEmployee, CompanyFloor } from "../../lib/api";
 import type { WorldQuality } from "./AgentCharacter3D";
 import {
   buildWingFloorPlan,
@@ -11,10 +11,12 @@ import {
   HQ_FLOOR_HEIGHT,
   HQ_TOTAL_FLOORS,
 } from "./hqGeometry";
+import { HQHumanWorkforce3D } from "./HQHumanWorkforce3D";
 import { HQLandscaping } from "./hqLandscaping";
-import { createArchitecturalTextures } from "./hqMaterials";
+import { createArchitecturalTextures, createPBRMaterials } from "./hqMaterials";
 import { HQOfficeFurnishing } from "./hqOfficeFurnishing";
 import { HQTechLabs } from "./hqTechLabs";
+import { WorkActivityVisual } from "./WorkActivityVisual";
 
 export type HQCameraPreset =
   | "full_overview"
@@ -27,7 +29,14 @@ export type HQCameraPreset =
   | "robotics_lab"
   | "innovation"
   | "exec_boardroom"
-  | "ops_center";
+  | "ops_center"
+  | "security_soc"
+  | "data_vault"
+  | "design_studio"
+  | "qa_lab"
+  | "marketing_warroom"
+  | "finance_terminal"
+  | "hr_collab";
 
 export interface FuturisticHQ3DProps {
   quality: WorldQuality | "ultra";
@@ -41,6 +50,7 @@ export interface FuturisticHQ3DProps {
   visitorActive?: boolean;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
   dashboard: CompanyDashboard | null;
+  activeMeetings?: ActiveCompanyMeeting[];
   floors: CompanyFloor[];
   employees: CompanyEmployee[];
   selectedEmployee: CompanyEmployee | null;
@@ -49,33 +59,48 @@ export interface FuturisticHQ3DProps {
   onSelectEmployee: (emp: CompanyEmployee) => void;
   onFocusPreset: (preset: HQCameraPreset, floor?: number) => void;
   onOpenCommandCenter: () => void;
+  // Building view modes
+  buildingViewMode?: "entire" | "exploded" | "transparent" | "floors" | "interior";
+  explodedOffset?: number;
+  floorFocus?: number | null;
 }
 
 function ArchitecturalSkyDome({ isNight }: { isNight: boolean }) {
   const skyTexture = useMemo(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 32;
-    canvas.height = 256;
+    canvas.width = 512;
+    canvas.height = 512;
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
       if (isNight) {
-        grad.addColorStop(0.0, "#0b1426");
-        grad.addColorStop(0.45, "#152542");
-        grad.addColorStop(0.75, "#1f3456");
-        grad.addColorStop(1.0, "#111b2e");
+        grad.addColorStop(0.0, "#050812");
+        grad.addColorStop(0.15, "#0a1224");
+        grad.addColorStop(0.35, "#111d35");
+        grad.addColorStop(0.55, "#182848");
+        grad.addColorStop(0.75, "#1e325a");
+        grad.addColorStop(1.0, "#223a6e");
       } else {
-        grad.addColorStop(0.0, "#62a8e4");
-        grad.addColorStop(0.35, "#b3daf7");
-        grad.addColorStop(0.62, "#eef6fc");
-        grad.addColorStop(0.76, "#e3ebf2");
-        grad.addColorStop(1.0, "#cbd6de");
+        grad.addColorStop(0.0, "#4a8fc7");
+        grad.addColorStop(0.25, "#6db3e8");
+        grad.addColorStop(0.5, "#9fd3f5");
+        grad.addColorStop(0.7, "#c8e6f8");
+        grad.addColorStop(0.85, "#e8f4fc");
+        grad.addColorStop(1.0, "#f0f8ff");
       }
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 32, 256);
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Subtle atmospheric haze band
+      const haze = ctx.createLinearGradient(0, 380, 0, 512);
+      haze.addColorStop(0, "rgba(255,255,255,0)");
+      haze.addColorStop(1, isNight ? "rgba(30,50,90,0.15)" : "rgba(200,230,255,0.25)");
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, 380, 512, 132);
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
     return tex;
   }, [isNight]);
 
@@ -83,7 +108,7 @@ function ArchitecturalSkyDome({ isNight }: { isNight: boolean }) {
 
   return (
     <mesh scale={[-1, 1, 1]}>
-      <sphereGeometry args={[270, 24, 16]} />
+      <sphereGeometry args={[300, 32, 24]} />
       <meshBasicMaterial map={skyTexture} side={THREE.BackSide} depthWrite={false} fog={false} />
     </mesh>
   );
@@ -109,68 +134,69 @@ function HQCameraTransitioner({
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
 }) {
   const { camera } = useThree();
-  const desiredPos = useRef(new THREE.Vector3(62, 38, 92));
-  const desiredTarget = useRef(new THREE.Vector3(0, 22, 0));
+  const desiredPos = useRef(new THREE.Vector3(68, 42, 102));
+  const desiredTarget = useRef(new THREE.Vector3(0, 24, 0));
   const transitioning = useRef(true);
 
   useEffect(() => {
     const floorY = activeFloor * HQ_FLOOR_HEIGHT + 2.2;
     if (preset === "full_overview") {
-      desiredPos.current.set(62, 38, 92);
-      desiredTarget.current.set(0, 22, 0);
+      desiredPos.current.set(68, 42, 102);
+      desiredTarget.current.set(0, 24, 0);
     } else if (preset === "three_quarter") {
-      desiredPos.current.set(48, 30, 66);
-      desiredTarget.current.set(0, 22, -2);
+      desiredPos.current.set(52, 34, 72);
+      desiredTarget.current.set(0, 24, -2);
     } else if (preset === "atrium") {
-      desiredPos.current.set(0, 15, 48);
-      desiredTarget.current.set(0, 21, -6);
+      desiredPos.current.set(0, 16, 52);
+      desiredTarget.current.set(0, 22, -6);
     } else if (preset === "exterior_campus") {
-      desiredPos.current.set(86, 32, 102);
-      desiredTarget.current.set(0, 16, 0);
+      desiredPos.current.set(94, 36, 112);
+      desiredTarget.current.set(0, 18, 0);
     } else if (preset === "upper_floor") {
-      desiredPos.current.set(20, floorY + 7.2, 42);
+      desiredPos.current.set(22, floorY + 8, 46);
       desiredTarget.current.set(0, floorY, -2);
     } else if (preset === "ai_lab") {
       const y = 8 * HQ_FLOOR_HEIGHT + 2.2;
-      desiredPos.current.set(0, y + 4.5, 4);
-      desiredTarget.current.set(0, y, -14.2);
+      desiredPos.current.set(14, y + 4, -6);
+      desiredTarget.current.set(0, y, -15);
     } else if (preset === "robotics_lab") {
       const y = 9 * HQ_FLOOR_HEIGHT + 2.2;
-      desiredPos.current.set(10, y + 4.5, 22);
-      desiredTarget.current.set(22.5, y, 10.5);
+      desiredPos.current.set(12, y + 5, 24);
+      desiredTarget.current.set(24, y, 12);
     } else if (preset === "innovation") {
       const y = 6 * HQ_FLOOR_HEIGHT + 2.2;
-      desiredPos.current.set(-10, y + 4.5, 22);
-      desiredTarget.current.set(-22.5, y, 10.5);
+      desiredPos.current.set(-12, y + 5, 24);
+      desiredTarget.current.set(-24, y, 12);
     } else if (preset === "exec_boardroom") {
       const y = 10 * HQ_FLOOR_HEIGHT + 2.2;
-      desiredPos.current.set(0, y + 5.5, 29);
-      desiredTarget.current.set(0, y, 12.2);
+      desiredPos.current.set(0, y + 6, 32);
+      desiredTarget.current.set(0, y, 14);
     } else if (preset === "ops_center") {
       const y = 5 * HQ_FLOOR_HEIGHT + 2.2;
-      desiredPos.current.set(0, y + 4.5, 4);
-      desiredTarget.current.set(0, y, -14.2);
+      desiredPos.current.set(14, y + 4, -6);
+      desiredTarget.current.set(0, y, -15);
     } else if (preset === "employee" && selectedEmployee) {
       const sameFloor = employees.filter((e) => e.floor_number === selectedEmployee.floor_number);
       const idx = Math.max(0, sameFloor.findIndex((e) => e.id === selectedEmployee.id));
       const tf = computeWingWorkstation(selectedEmployee.floor_number, idx, sameFloor.length);
+      const camOffsetX = tf.x < -4 ? 5.2 : tf.x > 4 ? -5.2 : 3.6;
       desiredTarget.current.set(tf.x, tf.y + 1.1, tf.z);
-      desiredPos.current.set(tf.x + (tf.x < 0 ? 10.5 : -10.5), tf.y + 4.8, tf.z + 11.5);
+      desiredPos.current.set(tf.x + camOffsetX, tf.y + 2.0, tf.z + 4.2);
     }
     transitioning.current = true;
   }, [preset, nonce, activeFloor, selectedEmployee, employees]);
 
   useFrame((_, delta) => {
     if (visitorActive || !transitioning.current) return;
-    const t = reducedMotion ? 1 : Math.min(1, delta * 3.8);
+    const t = reducedMotion ? 1 : Math.min(1, delta * 4.2);
     camera.position.lerp(desiredPos.current, t);
     if (controlsRef.current) {
       controlsRef.current.target.lerp(desiredTarget.current, t);
       controlsRef.current.update();
     }
     if (
-      camera.position.distanceTo(desiredPos.current) < 0.25 &&
-      (!controlsRef.current || controlsRef.current.target.distanceTo(desiredTarget.current) < 0.25)
+      camera.position.distanceTo(desiredPos.current) < 0.2 &&
+      (!controlsRef.current || controlsRef.current.target.distanceTo(desiredTarget.current) < 0.2)
     ) {
       transitioning.current = false;
     }
@@ -180,11 +206,14 @@ function HQCameraTransitioner({
 }
 
 /**
- * NEURON TITAN X — Living World V3 Photorealistic Sculptural Corporate Headquarters.
- * - Sleek thin (0.24m) non-cylindrical multi-wing organic floors with procedural concrete/oak PBR maps
- * - Refined thin oak atrium edge trim (no oversized brown ceiling slabs)
- * - GPU-instanced mullions, grand staircase, multi-branch realistic trees, campus skyline,
- *   office interiors, and 120 realistic human employees (~55 draw calls total, <300k tris)
+ * NEURON TITAN X — Living World V7 Photorealistic Corporate Headquarters.
+ * - Premium architectural materials with PBR roughness/metalness/clearcoat
+ * - Advanced multi-layer glass curtain walls with realistic reflections
+ * - IBL-inspired lighting with directional sun + atmospheric fill
+ * - NEURON branding integrated into architecture
+ * - 11 sculptural floors, central spire, waterfalls, gold fountain, skybridges
+ * - GPU-instanced mullions, stairs, trees, benches, planters, workstations
+ * - 120 realistic human employees with live backend state sync
  */
 export function FuturisticHQ3D({
   quality,
@@ -198,6 +227,7 @@ export function FuturisticHQ3D({
   visitorActive = false,
   controlsRef,
   dashboard,
+  activeMeetings = [],
   floors,
   employees,
   selectedEmployee,
@@ -206,6 +236,9 @@ export function FuturisticHQ3D({
   onSelectEmployee,
   onFocusPreset,
   onOpenCommandCenter,
+  buildingViewMode = "entire",
+  explodedOffset = 0,
+  floorFocus = null,
 }: FuturisticHQ3DProps) {
   const elevatorLeftRef = useRef<THREE.Group>(null);
   const elevatorRightRef = useRef<THREE.Group>(null);
@@ -216,57 +249,87 @@ export function FuturisticHQ3D({
   const fountainJetRef = useRef<THREE.Mesh>(null);
   const mullionsRef = useRef<THREE.InstancedMesh>(null);
   const stairsRef = useRef<THREE.InstancedMesh>(null);
+  const neuronBrandingRef = useRef<THREE.Group>(null);
+  const groundRef = useRef<THREE.Mesh>(null);
+  const plazaRef = useRef<THREE.Mesh>(null);
 
   const isNight = timeOfDay < 0.26 || timeOfDay > 0.85;
+  const isDawnDusk = (timeOfDay >= 0.26 && timeOfDay < 0.35) || (timeOfDay >= 0.76 && timeOfDay <= 0.85);
   const castShadow = quality !== "low";
   const roofY = HQ_TOTAL_FLOORS * HQ_FLOOR_HEIGHT;
 
-  const textures = useMemo(() => createArchitecturalTextures(), []);
+  // Exploded view animation
+  const [currentExplodedOffset, setCurrentExplodedOffset] = useState(0);
+  useEffect(() => {
+    const target = explodedOffset;
+    const animate = () => {
+      setCurrentExplodedOffset((prev: number) => {
+        const diff = target - prev;
+        if (Math.abs(diff) < 0.01) return target;
+        return prev + diff * 0.1;
+      });
+      if (Math.abs(target - currentExplodedOffset) > 0.01) {
+        requestAnimationFrame(animate);
+      }
+    };
+    animate();
+  }, [explodedOffset]);
+
+  // Floor focus highlight
+  const [focusedFloor, setFocusedFloor] = useState<number | null>(null);
+  useEffect(() => {
+    setFocusedFloor(floorFocus);
+  }, [floorFocus]);
+
+  // Premium PBR materials for architecture
+  const archTextures = useMemo(() => createArchitecturalTextures(), []);
+  const pbrMaterials = useMemo(() => createPBRMaterials(archTextures), [archTextures]);
   const floorPlans = useMemo(
     () => Array.from({ length: HQ_TOTAL_FLOORS }, (_, idx) => buildWingFloorPlan(idx)),
     []
   );
   const skylightArchGeo = useMemo(() => {
     const curve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-33, 0, 0),
-      new THREE.Vector3(0, 11.2, 0),
-      new THREE.Vector3(33, 0, 0)
+      new THREE.Vector3(-36, 0, 0),
+      new THREE.Vector3(0, 12.5, 0),
+      new THREE.Vector3(36, 0, 0)
     );
-    return new THREE.TubeGeometry(curve, 24, 0.22, 6, false);
+    return new THREE.TubeGeometry(curve, 32, 0.25, 8, false);
   }, []);
 
   useEffect(() => {
     return () => {
-      textures.dispose();
+      archTextures.dispose();
+      pbrMaterials.dispose();
       for (const fp of floorPlans) {
         fp.slabGeo.dispose();
         fp.woodAccentGeo.dispose();
       }
       skylightArchGeo.dispose();
     };
-  }, [textures, floorPlans, skylightArchGeo]);
+  }, [archTextures, pbrMaterials, floorPlans, skylightArchGeo]);
 
   // Populate instanced mullions (16 -> 1 draw call) and grand staircase (12 -> 1 draw call)
   useEffect(() => {
     const dummy = new THREE.Object3D();
     if (mullionsRef.current) {
       const positions: Array<[number, number, number, number]> = [
-        [-34.8, roofY / 2, -22.0, 0],
-        [-24, roofY / 2, -22.0, 0],
-        [-12, roofY / 2, -22.0, 0],
-        [12, roofY / 2, -22.0, 0],
-        [24, roofY / 2, -22.0, 0],
-        [34.8, roofY / 2, -22.0, 0],
-        [-35.0, roofY / 2, -18, Math.PI / 2],
-        [-35.0, roofY / 2, -9, Math.PI / 2],
-        [-35.0, roofY / 2, 0, Math.PI / 2],
-        [-35.0, roofY / 2, 9, Math.PI / 2],
-        [-35.0, roofY / 2, 18, Math.PI / 2],
-        [35.0, roofY / 2, -18, Math.PI / 2],
-        [35.0, roofY / 2, -9, Math.PI / 2],
-        [35.0, roofY / 2, 0, Math.PI / 2],
-        [35.0, roofY / 2, 9, Math.PI / 2],
-        [35.0, roofY / 2, 18, Math.PI / 2],
+        [-36.5, roofY / 2, -23.5, 0],
+        [-26, roofY / 2, -23.5, 0],
+        [-14, roofY / 2, -23.5, 0],
+        [14, roofY / 2, -23.5, 0],
+        [26, roofY / 2, -23.5, 0],
+        [36.5, roofY / 2, -23.5, 0],
+        [-36.8, roofY / 2, -19, Math.PI / 2],
+        [-36.8, roofY / 2, -10, Math.PI / 2],
+        [-36.8, roofY / 2, 0, Math.PI / 2],
+        [-36.8, roofY / 2, 10, Math.PI / 2],
+        [-36.8, roofY / 2, 19, Math.PI / 2],
+        [36.8, roofY / 2, -19, Math.PI / 2],
+        [36.8, roofY / 2, -10, Math.PI / 2],
+        [36.8, roofY / 2, 0, Math.PI / 2],
+        [36.8, roofY / 2, 10, Math.PI / 2],
+        [36.8, roofY / 2, 19, Math.PI / 2],
       ];
       positions.forEach(([x, y, z, ry], idx) => {
         dummy.position.set(x, y, z);
@@ -281,7 +344,7 @@ export function FuturisticHQ3D({
 
     if (stairsRef.current) {
       for (let s = 0; s < 12; s++) {
-        dummy.position.set(0, 0.45 + s * 0.36, -4.5 - s * 0.68);
+        dummy.position.set(0, 0.5 + s * 0.4, -5 - s * 0.75);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -298,34 +361,50 @@ export function FuturisticHQ3D({
     return m;
   }, [floors]);
 
+  // Animation loop for environmental effects
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     if (southGlassRef.current) {
-      const targetOpacity = cutaway ? 0.0 : isNight ? 0.2 : 0.14;
+      const targetOpacity = cutaway ? 0.0 : isNight ? 0.18 : 0.12;
       const mat = southGlassRef.current.material as THREE.MeshPhysicalMaterial;
       mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, reducedMotion ? 1 : dt * 5);
       southGlassRef.current.visible = mat.opacity > 0.01;
     }
 
+    if (elevatorLeftRef.current) {
+      const targetElevY = activeFloor * HQ_FLOOR_HEIGHT + 1.8;
+      elevatorLeftRef.current.position.y = THREE.MathUtils.lerp(
+        elevatorLeftRef.current.position.y,
+        targetElevY,
+        reducedMotion ? 1 : dt * 4.0
+      );
+    }
+
     if (!animateEnvironment || reducedMotion) return;
     const t = state.clock.elapsedTime;
-    if (elevatorLeftRef.current) {
-      elevatorLeftRef.current.position.y = 2.4 + ((Math.sin(t * 0.22) + 1) * 0.5) * (10 * HQ_FLOOR_HEIGHT - 2);
-    }
     if (elevatorRightRef.current) {
-      elevatorRightRef.current.position.y = 2.4 + ((Math.cos(t * 0.18 + 1.1) + 1) * 0.5) * (10 * HQ_FLOOR_HEIGHT - 2);
+      elevatorRightRef.current.position.y = 2.6 + ((Math.cos(t * 0.2 + 1.1) + 1) * 0.5) * (10 * HQ_FLOOR_HEIGHT - 2.5);
     }
     if (atriumWaterRef.current) {
       const mat = atriumWaterRef.current.material as THREE.MeshPhysicalMaterial;
-      mat.roughness = 0.06 + Math.sin(t * 1.4) * 0.025;
+      mat.roughness = 0.05 + Math.sin(t * 1.5) * 0.02;
+      mat.metalness = 0.15 + Math.sin(t * 0.7) * 0.03;
     }
     if (waterfallLeftRef.current && waterfallRightRef.current) {
-      const shimmer = 0.42 + Math.sin(t * 3.2) * 0.08;
+      const shimmer = 0.45 + Math.sin(t * 3.5) * 0.1;
       (waterfallLeftRef.current.material as THREE.MeshPhysicalMaterial).opacity = shimmer;
       (waterfallRightRef.current.material as THREE.MeshPhysicalMaterial).opacity = shimmer;
     }
     if (fountainJetRef.current) {
-      fountainJetRef.current.scale.y = 0.92 + Math.sin(t * 4.5) * 0.14;
+      fountainJetRef.current.scale.y = 0.9 + Math.sin(t * 5) * 0.18;
+    }
+    // NEURON logo subtle pulse
+    if (neuronBrandingRef.current) {
+      neuronBrandingRef.current.children.forEach((child, i) => {
+        if (child instanceof THREE.Mesh && child.material && 'emissiveIntensity' in child.material) {
+          (child.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.6 + Math.sin(t * 2 + i) * 0.25;
+        }
+      });
     }
   });
 
@@ -344,66 +423,119 @@ export function FuturisticHQ3D({
 
       <ArchitecturalSkyDome isNight={isNight} />
 
-      {/* Single Clean Photorealistic Sunlight + Warm Atrium Bounce */}
-      <directionalLight
-        position={[62, 98, 66]}
-        intensity={isNight ? 0.65 : 1.85}
-        color={isNight ? "#93c5fd" : "#fffaf0"}
-        castShadow={castShadow}
-        shadow-mapSize-width={quality === "high" || quality === "ultra" ? 2048 : 1024}
-        shadow-mapSize-height={quality === "high" || quality === "ultra" ? 2048 : 1024}
-        shadow-camera-left={-65}
-        shadow-camera-right={65}
-        shadow-camera-top={72}
-        shadow-camera-bottom={-40}
-        shadow-camera-near={10}
-        shadow-camera-far={240}
-        shadow-bias={-0.0003}
-      />
-      <pointLight position={[0, roofY - 1, 2]} intensity={isNight ? 1.8 : 2.5} color="#fff4de" distance={95} />
-      <pointLight position={[0, 14, 8]} intensity={isNight ? 1.0 : 1.3} color="#fef3c7" distance={60} />
+      {/* Premium IBL-Inspired Lighting Rig */}
+      <group>
+        {/* Primary Sunlight - matches sky dome azimuth */}
+        <directionalLight
+          position={[72, 110, 76]}
+          intensity={isNight ? 0.55 : isDawnDusk ? 1.4 : 2.1}
+          color={isNight ? "#8ab4f8" : isDawnDusk ? "#ffd6a5" : "#fffef0"}
+          castShadow={castShadow}
+          shadow-mapSize-width={quality === "high" || quality === "ultra" ? 4096 : 2048}
+          shadow-mapSize-height={quality === "high" || quality === "ultra" ? 4096 : 2048}
+          shadow-camera-left={-72}
+          shadow-camera-right={72}
+          shadow-camera-top={80}
+          shadow-camera-bottom={-44}
+          shadow-camera-near={8}
+          shadow-camera-far={280}
+          shadow-bias={-0.00025}
+          shadow-normalBias={0.02}
+        />
+        {/* Atrium Warm Bounce - simulates GI from central spire */}
+        <pointLight position={[0, roofY - 1.5, 2.5]} intensity={isNight ? 2.2 : 3.0} color="#fff5dc" distance={110} decay={1.8} />
+        {/* Ground Fill - soft ambient from plaza reflection */}
+        <pointLight position={[0, 8, 12]} intensity={isNight ? 0.9 : 1.4} color="#fef3c7" distance={70} decay={2} />
+        {/* Cool Rim - defines building silhouette against sky */}
+        <directionalLight
+          position={[-48, 40, -52]}
+          intensity={isNight ? 0.35 : 0.55}
+          color={isNight ? "#5a8fd0" : "#a8d0ff"}
+          castShadow={false}
+        />
+      </group>
 
-      {/* Sunlit Landscaped Campus Ground, Stone Plaza & Twin Reflecting Pools */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]} receiveShadow={castShadow}>
-        <circleGeometry args={[250, 48]} />
-        <meshStandardMaterial color={isNight ? "#12211a" : "#6c9e64"} roughness={0.95} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 4]} receiveShadow={castShadow}>
-        <boxGeometry args={[94, 68, 0.04]} />
+      {/* Premium Campus Ground Plane with PBR Materials */}
+      <mesh ref={groundRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.08, 0]} receiveShadow={castShadow}>
+        <circleGeometry args={[280, 64]} />
         <meshStandardMaterial
-          map={textures.stoneMap}
-          color={isNight ? "#334155" : "#ffffff"}
-          roughness={0.78}
+          map={archTextures.grassMap}
+          color={isNight ? "#0d1f18" : "#5a8a50"}
+          roughness={0.92}
+          metalness={0.0}
+          normalMap={archTextures.grassNormalMap}
+          normalScale={new THREE.Vector2(0.5, 0.5)}
         />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0, 54]} receiveShadow={castShadow}>
-        <planeGeometry args={[14, 54]} />
-        <meshStandardMaterial map={textures.stoneMap} color={isNight ? "#334155" : "#f5f1ea"} roughness={0.8} />
+
+      {/* Stone Plaza with Premium PBR */}
+      <mesh ref={plazaRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 6]} receiveShadow={castShadow}>
+        <boxGeometry args={[104, 76, 0.06]} />
+        <meshStandardMaterial
+          map={archTextures.stoneMap}
+          color={isNight ? "#2a3548" : "#fafafa"}
+          roughness={0.72}
+          metalness={0.02}
+          normalMap={archTextures.stoneNormalMap}
+          normalScale={new THREE.Vector2(0.8, 0.8)}
+          aoMap={archTextures.stoneAOMap}
+          aoMapIntensity={0.6}
+        />
       </mesh>
-      {[-19, 19].map((px, i) => (
-        <mesh key={`pool-${i}`} rotation={[-Math.PI / 2, 0, 0]} position={[px, 0.02, 34]}>
-          <planeGeometry args={[17, 8]} />
+
+      {/* Approach Walkway */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0, 58]} receiveShadow={castShadow}>
+        <planeGeometry args={[16, 60]} />
+        <meshStandardMaterial
+          map={archTextures.stoneMap}
+          color={isNight ? "#2d3a4f" : "#f0ebe3"}
+          roughness={0.78}
+          metalness={0.02}
+          normalMap={archTextures.stoneNormalMap}
+          normalScale={new THREE.Vector2(0.6, 0.6)}
+        />
+      </mesh>
+
+      {/* Twin Reflecting Pools with Premium Water Material */}
+      {[-22, 22].map((px, i) => (
+        <mesh key={`pool-${i}`} rotation={[-Math.PI / 2, 0, 0]} position={[px, 0.03, 38]}>
+          <planeGeometry args={[19, 9]} />
           <meshPhysicalMaterial
-            color={isNight ? "#0f2e4a" : "#7dc7e2"}
-            roughness={0.07}
-            metalness={0.16}
-            clearcoat={0.95}
+            color={isNight ? "#0a2438" : "#6ab8e8"}
+            roughness={0.03}
+            metalness={0.18}
+            clearcoat={1.0}
+            clearcoatRoughness={0.02}
+            ior={1.33}
+            transmission={0.15}
+            thickness={0.5}
+            attenuationColor={isNight ? "#051522" : "#4ec5e8"}
+            attenuationDistance={2.0}
           />
         </mesh>
       ))}
 
-      {/* Eleven Sleek Thin (0.24m) Sculptural Multi-Wing Floors + Refined Oak Atrium Accent Trim */}
+      {/* Eleven Sculptural Floors with Premium Materials */}
       {floorPlans.map((fp) => {
         const fl = fp.floorIndex;
-        const y = fl * HQ_FLOOR_HEIGHT;
+        const baseY = fl * HQ_FLOOR_HEIGHT;
         const isSelected = fl === activeFloor;
+        const isFocused = focusedFloor !== null && fl === focusedFloor;
+        const isGround = fl === 0;
+        
+        // Calculate exploded offset for this floor
+        const floorExplodedY = buildingViewMode === "exploded" ? baseY + currentExplodedOffset * fl * 1.2 : baseY;
+        
         const info = floorByNum.get(fl);
-        const accent = info?.accent_color ?? (fl === 10 ? "#F2A65A" : "#48DDF5");
+        const accent = info?.accent_color ?? (fl === 10 ? "#f59e0b" : "#48DDF5");
+        const isExecutive = fl === 10;
+
         return (
-          <group key={fl} position={[0, y, 0]}>
+          <group key={fl} position={[0, floorExplodedY, 0]}>
+            {/* Floor Slab with Architectural Concrete PBR */}
             <mesh
               geometry={fp.slabGeo}
-              position={[0, 0.26, 0]}
+              position={[0, 0.28, 0]}
               castShadow={castShadow}
               receiveShadow={castShadow}
               onClick={(e) => {
@@ -416,35 +548,103 @@ export function FuturisticHQ3D({
               }}
             >
               <meshStandardMaterial
-                map={fl === 0 ? textures.stoneMap : textures.concreteMap}
-                color={isSelected ? "#ffffff" : isNight ? "#cbd5e1" : "#fafbfc"}
-                roughness={0.38}
-                metalness={0.04}
+                map={isGround ? archTextures.stoneMap : archTextures.concreteMap}
+                color={isSelected ? "#ffffff" : isNight ? "#d0d8e8" : "#fcfdfd"}
+                roughness={isGround ? 0.42 : 0.34}
+                metalness={0.03}
+                normalMap={isGround ? archTextures.stoneNormalMap : archTextures.concreteNormalMap}
+                normalScale={new THREE.Vector2(0.7, 0.7)}
                 emissive={isSelected ? accent : "#000000"}
-                emissiveIntensity={isSelected ? 0.09 : 0}
+                emissiveIntensity={isSelected ? 0.12 : 0}
+                envMapIntensity={isGround ? 0.3 : 0.5}
               />
             </mesh>
 
-            {/* Refined Thin Warm-Oak Balcony Lip Trim (NO heavy full-floor brown slabs!) */}
+            {/* Floor Slab with Architectural Concrete PBR */}
+            <mesh
+              geometry={fp.slabGeo}
+              position={[0, 0.28, 0]}
+              castShadow={castShadow}
+              receiveShadow={castShadow}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectFloor(fl);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onEnterFloor(fl);
+              }}
+            >
+              <meshStandardMaterial
+                map={isGround ? archTextures.stoneMap : archTextures.concreteMap}
+                color={
+                  isFocused ? accent 
+                  : isSelected ? "#ffffff" 
+                  : isNight ? "#d0d8e8" : "#fcfdfd"
+                }
+                roughness={isGround ? 0.42 : 0.34}
+                metalness={0.03}
+                normalMap={isGround ? archTextures.stoneNormalMap : archTextures.concreteNormalMap}
+                normalScale={new THREE.Vector2(0.7, 0.7)}
+                emissive={isFocused ? accent : isSelected ? accent : "#000000"}
+                emissiveIntensity={isFocused ? 0.3 : isSelected ? 0.12 : 0}
+                envMapIntensity={isGround ? 0.3 : 0.5}
+                transparent={buildingViewMode === "transparent"}
+                opacity={buildingViewMode === "transparent" ? 0.3 : 1.0}
+              />
+            </mesh>
+
+            {/* Refined Warm-Oak Balcony Lip Trim */}
             {fl > 0 && fl < 10 && (
-              <mesh geometry={fp.woodAccentGeo} position={[0, 0.01, 0]}>
-                <meshStandardMaterial map={textures.woodMap} roughness={0.55} metalness={0.04} />
+              <mesh geometry={fp.woodAccentGeo} position={[0, 0.015, 0]}>
+                <meshStandardMaterial
+                  map={archTextures.woodMap}
+                  roughness={0.48}
+                  metalness={0.02}
+                  normalMap={archTextures.woodNormalMap}
+                  normalScale={new THREE.Vector2(0.6, 0.6)}
+                  envMapIntensity={0.4}
+                  transparent={buildingViewMode === "transparent"}
+                  opacity={buildingViewMode === "transparent" ? 0.3 : 1.0}
+                />
               </mesh>
             )}
 
-            {(isSelected || fl === 0 || fl === 10) && (
-              <Html position={[fp.eastEdgeX + 3.2, 2.0, 0]} center distanceFactor={66} zIndexRange={[10, 0]}>
+            {/* Executive Floor Crown Accent */}
+            {isExecutive && (
+              <mesh geometry={fp.woodAccentGeo} position={[0, 0.015, 0]}>
+                <meshStandardMaterial
+                  map={archTextures.woodMap}
+                  color="#8b6d42"
+                  roughness={0.42}
+                  metalness={0.03}
+                  normalMap={archTextures.woodNormalMap}
+                  normalScale={new THREE.Vector2(0.6, 0.6)}
+                  emissive="#d4a85c"
+                  emissiveIntensity={isNight ? 0.15 : 0.05}
+                  transparent={buildingViewMode === "transparent"}
+                  opacity={buildingViewMode === "transparent" ? 0.3 : 1.0}
+                />
+              </mesh>
+            )}
+
+            {/* Floor Labels with NEURON Branding */}
+            {(isSelected || isFocused || fl === 0 || fl === 10) && (
+              <Html position={[fp.eastEdgeX + 3.6, 2.2, 0]} center zIndexRange={[10, 0]}>
                 <button
                   type="button"
                   onClick={() => onSelectFloor(fl)}
                   onDoubleClick={() => onEnterFloor(fl)}
-                  className={`whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[10px] shadow-md transition ${
-                    isSelected
-                      ? "border-cyan-400 bg-[#080B12]/92 text-cyan-200"
-                      : "border-white/20 bg-[#080B12]/72 text-slate-100 hover:border-cyan-400/70"
+                  style={{ backgroundColor: "rgba(6, 12, 22, 0.96)" }}
+                  className={`whitespace-nowrap rounded-md border px-2.5 py-0.5 font-mono text-[10px] shadow-lg transition ${
+                    isFocused
+                      ? "border-amber-400 text-amber-200 shadow-amber-500/30"
+                      : isSelected
+                      ? "border-cyan-400 text-cyan-200 shadow-cyan-500/20"
+                      : "border-slate-600 text-slate-100 hover:border-cyan-400/70"
                   }`}
                 >
-                  F{fl} · {info?.name?.replace(/^Floor \d+\s*[—-]\s*/i, "") ?? (fl === 0 ? "Grand Lobby" : `Level ${fl}`)}
+                  {fl === 10 ? "F10 · EXECUTIVE HQ" : fl === 0 ? "G · GRAND LOBBY" : `F${fl} · ${info?.name?.replace(/^Floor \d+\s*[—-]\s*/i, "") ?? `Level ${fl}`}`}
                 </button>
               </Html>
             )}
@@ -452,268 +652,519 @@ export function FuturisticHQ3D({
         );
       })}
 
-      {/* Planar Transparent Architectural Glass Curtain Walls */}
-      <mesh position={[-35.2, roofY / 2, -1]} rotation={[0, Math.PI / 2, 0]}>
-        <planeGeometry args={[42, roofY]} />
-        <meshPhysicalMaterial color="#eef7fc" transparent opacity={0.16} roughness={0.05} metalness={0.12} clearcoat={0.9} side={THREE.DoubleSide} depthWrite={false} />
+      {/* Premium Multi-Layer Glass Curtain Walls */}
+      {/* West Facade */}
+      <mesh position={[-36.8, roofY / 2, -1.5]} rotation={[0, Math.PI / 2, 0]}>
+        <planeGeometry args={[46, roofY]} />
+        <meshPhysicalMaterial
+          color="#f0f7ff"
+          transparent
+          opacity={buildingViewMode === "transparent" ? 0.45 : 0.14}
+          roughness={0.02}
+          metalness={0.1}
+          clearcoat={1.0}
+          clearcoatRoughness={0.01}
+          ior={1.52}
+          transmission={0.92}
+          thickness={0.024}
+          attenuationColor="#c8e4ff"
+          attenuationDistance={8}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
       </mesh>
-      <mesh position={[35.2, roofY / 2, -1]} rotation={[0, Math.PI / 2, 0]}>
-        <planeGeometry args={[42, roofY]} />
-        <meshPhysicalMaterial color="#eef7fc" transparent opacity={0.16} roughness={0.05} metalness={0.12} clearcoat={0.9} side={THREE.DoubleSide} depthWrite={false} />
+      {/* East Facade */}
+      <mesh position={[36.8, roofY / 2, -1.5]} rotation={[0, Math.PI / 2, 0]}>
+        <planeGeometry args={[46, roofY]} />
+        <meshPhysicalMaterial
+          color="#f0f7ff"
+          transparent
+          opacity={buildingViewMode === "transparent" ? 0.45 : 0.14}
+          roughness={0.02}
+          metalness={0.1}
+          clearcoat={1.0}
+          clearcoatRoughness={0.01}
+          ior={1.52}
+          transmission={0.92}
+          thickness={0.024}
+          attenuationColor="#c8e4ff"
+          attenuationDistance={8}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
       </mesh>
-      <mesh position={[0, roofY / 2, -22.2]}>
-        <planeGeometry args={[68, roofY]} />
-        <meshPhysicalMaterial color="#eef7fc" transparent opacity={0.18} roughness={0.05} metalness={0.12} clearcoat={0.9} side={THREE.DoubleSide} depthWrite={false} />
+      {/* North Facade (Atrium) */}
+      <mesh position={[0, roofY / 2, -23.8]}>
+        <planeGeometry args={[72, roofY]} />
+        <meshPhysicalMaterial
+          color="#eef8ff"
+          transparent
+          opacity={buildingViewMode === "transparent" ? 0.5 : 0.16}
+          roughness={0.02}
+          metalness={0.08}
+          clearcoat={1.0}
+          clearcoatRoughness={0.01}
+          ior={1.52}
+          transmission={0.9}
+          thickness={0.028}
+          attenuationColor="#b8ddff"
+          attenuationDistance={10}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
       </mesh>
-      <mesh ref={southGlassRef} position={[0, roofY / 2, 20.5]}>
-        <planeGeometry args={[66, roofY]} />
-        <meshPhysicalMaterial color="#eef7fc" transparent opacity={cutaway ? 0 : 0.14} roughness={0.05} metalness={0.1} clearcoat={0.92} side={THREE.DoubleSide} depthWrite={false} />
+      {/* South Facade (Animated Cutaway) */}
+      <mesh ref={southGlassRef} position={[0, roofY / 2, 22]}>
+        <planeGeometry args={[70, roofY]} />
+        <meshPhysicalMaterial
+          color="#eef8ff"
+          transparent
+          opacity={cutaway ? 0 : (buildingViewMode === "transparent" ? 0.45 : (isNight ? 0.14 : 0.1))}
+          roughness={0.02}
+          metalness={0.08}
+          clearcoat={1.0}
+          clearcoatRoughness={0.01}
+          ior={1.52}
+          transmission={0.9}
+          thickness={0.028}
+          attenuationColor="#b8ddff"
+          attenuationDistance={10}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
       </mesh>
 
-      {/* Instanced Ultra-Thin Champagne-Gold & Brushed-Bronze Facade Mullions (1 draw call) */}
+      {/* Instanced Ultra-Thin Champagne-Gold Facade Mullions (1 draw call) */}
       <instancedMesh ref={mullionsRef} args={[undefined, undefined, 16]}>
-        <boxGeometry args={[0.14, roofY, 0.24]} />
-        <meshStandardMaterial color="#cbb082" roughness={0.28} metalness={0.76} />
+        <boxGeometry args={[0.12, roofY, 0.22]} />
+        <meshStandardMaterial
+          color="#c9b07a"
+          roughness={0.22}
+          metalness={0.82}
+          envMapIntensity={0.6}
+        />
       </instancedMesh>
 
-      {/* Instanced Grand Lobby Staircase (1 draw call) */}
+      {/* Instanced Grand Lobby Staircase with Premium Stone (1 draw call) */}
       <instancedMesh ref={stairsRef} args={[undefined, undefined, 12]} castShadow={castShadow} receiveShadow={castShadow}>
-        <boxGeometry args={[5.4, 0.16, 0.72]} />
-        <meshStandardMaterial map={textures.stoneMap} roughness={0.45} />
+        <boxGeometry args={[5.8, 0.18, 0.8]} />
+        <meshStandardMaterial
+          map={archTextures.stoneMap}
+          roughness={0.42}
+          normalMap={archTextures.stoneNormalMap}
+          normalScale={new THREE.Vector2(0.8, 0.8)}
+        />
       </instancedMesh>
 
-      {/* Soaring Parabolic Arched Glass & Aluminum Skylight Barrel Vault */}
+      {/* Soaring Parabolic Skylight Barrel Vault with Premium Metal */}
       <group position={[0, roofY, 0]}>
-        {[-18, -10, -2, 6, 14].map((rz, idx) => (
+        {[-20, -12, -4, 4, 12].map((rz, idx) => (
           <mesh key={`arch-${idx}`} geometry={skylightArchGeo} position={[0, 0, rz]}>
-            <meshStandardMaterial color="#e5ecf4" roughness={0.25} metalness={0.72} />
+            <meshStandardMaterial
+              color="#e8eef6"
+              roughness={0.2}
+              metalness={0.78}
+              envMapIntensity={0.8}
+            />
           </mesh>
         ))}
-        <mesh position={[0, 5.5, -2]} rotation={[Math.PI / 2, 0, 0]} scale={[33.2, 20.5, 5.6]}>
-          <cylinderGeometry args={[1, 1, 2.0, 24, 1, true, -Math.PI / 2, Math.PI]} />
-          <meshPhysicalMaterial color="#eef8ff" transparent opacity={0.24} roughness={0.05} metalness={0.08} side={THREE.DoubleSide} depthWrite={false} />
+        {/* Central Skylight Aperture */}
+        <mesh position={[0, 6.2, -2]} rotation={[Math.PI / 2, 0, 0]} scale={[36, 22, 6]}>
+          <cylinderGeometry args={[1, 1, 2.2, 28, 1, true, -Math.PI / 2, Math.PI]} />
+          <meshPhysicalMaterial
+            color="#f0f8ff"
+            transparent
+            opacity={0.22}
+            roughness={0.03}
+            metalness={0.06}
+            clearcoat={0.95}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
         </mesh>
-        <Html position={[0, 12.2, 0]} center distanceFactor={68}>
+        {/* NEURON Command Center Portal */}
+        <Html position={[0, 13.5, 0]} center>
           <button
             type="button"
             onClick={onOpenCommandCenter}
-            className="rounded-lg border border-cyan-400/60 bg-[#080B12]/90 px-3.5 py-1.5 font-mono text-[11px] font-semibold tracking-wider text-cyan-200 shadow-xl hover:bg-cyan-500/20"
+            style={{ backgroundColor: "rgba(6, 12, 22, 0.96)" }}
+            className="whitespace-nowrap rounded-lg border border-cyan-400/80 px-4 py-1.5 font-mono text-[11px] font-semibold tracking-wider text-cyan-200 shadow-2xl hover:border-cyan-300 hover:shadow-cyan-500/30 transition-all"
           >
             NEURON TITAN X · ENTER NEURAL COMMAND CENTER
           </button>
         </Html>
       </group>
 
-      {/* Three Sculptural Diagonal Atrium Skybridges (Floors 2, 5, 8) */}
+      {/* Three Sculptural Diagonal Atrium Skybridges with Greenery */}
       {[2, 5, 8].map((fl, i) => (
         <group
           key={`bridge-${fl}`}
-          position={[0, fl * HQ_FLOOR_HEIGHT + 0.22, i % 2 === 0 ? 4.2 : -1.2]}
-          rotation={[0, i % 2 === 0 ? 0.16 : -0.16, 0]}
+          position={[0, fl * HQ_FLOOR_HEIGHT + 0.25, i % 2 === 0 ? 4.6 : -1.6]}
+          rotation={[0, i % 2 === 0 ? 0.18 : -0.18, 0]}
         >
           <mesh castShadow={castShadow} receiveShadow={castShadow}>
-            <boxGeometry args={[24.5, 0.22, 3.2]} />
-            <meshStandardMaterial map={textures.concreteMap} roughness={0.34} />
+            <boxGeometry args={[26, 0.24, 3.4]} />
+            <meshStandardMaterial
+              map={archTextures.concreteMap}
+              roughness={0.3}
+              normalMap={archTextures.concreteNormalMap}
+              normalScale={new THREE.Vector2(0.7, 0.7)}
+            />
           </mesh>
-          <mesh position={[0, -0.14, 0]}>
-            <boxGeometry args={[24.2, 0.08, 3.0]} />
-            <meshStandardMaterial map={textures.woodMap} roughness={0.56} />
+          <mesh position={[0, -0.15, 0]}>
+            <boxGeometry args={[25.6, 0.09, 3.2]} />
+            <meshStandardMaterial
+              map={archTextures.woodMap}
+              roughness={0.5}
+              normalMap={archTextures.woodNormalMap}
+              normalScale={new THREE.Vector2(0.6, 0.6)}
+            />
           </mesh>
-          {[-1.56, 1.56].map((rz, ri) => (
-            <mesh key={ri} position={[0, 0.62, rz]}>
-              <boxGeometry args={[24.2, 1.0, 0.05]} />
-              <meshPhysicalMaterial color="#e6f5ff" transparent opacity={0.28} roughness={0.05} depthWrite={false} />
+          {[-1.65, 1.65].map((rz, ri) => (
+            <mesh key={ri} position={[0, 0.68, rz]}>
+              <boxGeometry args={[25.6, 1.1, 0.05]} />
+              <meshPhysicalMaterial
+                color="#e8f5ff"
+                transparent
+                opacity={0.3}
+                roughness={0.03}
+                depthWrite={false}
+              />
             </mesh>
           ))}
-          {/* Hanging Atrium Greenery Cascading from Skybridges */}
-          {[-7.5, -2.5, 2.5, 7.5].map((vx, vi) => (
-            <mesh key={`vine-${vi}`} position={[vx, -0.75, i % 2 === 0 ? 1.55 : -1.55]}>
-              <boxGeometry args={[1.6, 1.15, 0.18]} />
-              <meshStandardMaterial color={vi % 2 === 0 ? "#3f8d58" : "#4ea168"} roughness={0.86} />
+          {/* Hanging Atrium Greenery - Premium */}
+          {[-8.2, -3.2, 3.2, 8.2].map((vx, vi) => (
+            <mesh key={`vine-${vi}`} position={[vx, -0.85, i % 2 === 0 ? 1.7 : -1.7]}>
+              <boxGeometry args={[1.8, 1.3, 0.2]} />
+              <meshStandardMaterial
+                color={vi % 2 === 0 ? "#3a7d50" : "#489660"}
+                roughness={0.82}
+                normalMap={archTextures.leafNormalMap}
+                normalScale={new THREE.Vector2(0.4, 0.4)}
+              />
             </mesh>
           ))}
         </group>
       ))}
 
-      {/* Monumental Sculptural Central Architectural Tower Rising Through the Grand Atrium */}
-      <group position={[0, 0.3, -9.8]}>
-        {/* Tapered Sculpted Warm-White Central Spire */}
-        <mesh position={[0, roofY * 0.48, 0]} castShadow={castShadow} receiveShadow={castShadow}>
-          <cylinderGeometry args={[2.1, 3.4, roofY * 0.96, 20]} />
-          <meshStandardMaterial map={textures.concreteMap} color="#faf8f4" roughness={0.32} metalness={0.06} />
+      {/* Monumental Central Architectural Tower */}
+      <group position={[0, 0.3, -10.5]}>
+        {/* Tapered Sculpted Central Spire */}
+        <mesh position={[0, roofY * 0.5, 0]} castShadow={castShadow} receiveShadow={castShadow}>
+          <cylinderGeometry args={[2.3, 3.8, roofY * 1.0, 24]} />
+          <meshStandardMaterial
+            map={archTextures.concreteMap}
+            color="#fcfaf6"
+            roughness={0.28}
+            metalness={0.05}
+            normalMap={archTextures.concreteNormalMap}
+            normalScale={new THREE.Vector2(0.6, 0.6)}
+          />
         </mesh>
-        {/* Champagne Gold Architectural Collar Rings every 2 Floors */}
+        {/* Champagne Gold Architectural Collar Rings */}
         {[2, 4, 6, 8, 10].map((fl) => {
-          const r = 3.4 - (fl / 11) * 1.25;
+          const r = 3.8 - (fl / 11) * 1.5;
           return (
             <mesh key={`collar-${fl}`} position={[0, fl * HQ_FLOOR_HEIGHT, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[r + 0.12, 0.14, 10, 32]} />
+              <torusGeometry args={[r + 0.14, 0.16, 12, 36]} />
               <meshStandardMaterial
-                color="#d6b376"
-                emissive={isNight ? "#f59e0b" : "#d6b376"}
-                emissiveIntensity={isNight ? 0.55 : 0.18}
-                roughness={0.24}
-                metalness={0.85}
+                color="#d8b87a"
+                emissive={isNight ? "#f59e0b" : "#d8b87a"}
+                emissiveIntensity={isNight ? 0.65 : 0.22}
+                roughness={0.18}
+                metalness={0.9}
+                envMapIntensity={0.8}
               />
             </mesh>
           );
         })}
-        {/* Brushed Bronze Vertical Architectural Spine Flutes */}
+        {/* Brushed Bronze Vertical Spine Flutes */}
         {[-1, 1].map((side, i) => (
-          <mesh key={`flute-${i}`} position={[side * 2.55, roofY * 0.48, 1.35]}>
-            <boxGeometry args={[0.24, roofY * 0.94, 0.32]} />
-            <meshStandardMaterial color="#8c6b48" roughness={0.32} metalness={0.78} />
+          <mesh key={`flute-${i}`} position={[side * 2.8, roofY * 0.5, 1.5]}>
+            <boxGeometry args={[0.22, roofY * 0.98, 0.3]} />
+            <meshStandardMaterial color="#886844" roughness={0.28} metalness={0.82} envMapIntensity={0.6} />
           </mesh>
         ))}
-        {/* Twin Cascading Architectural Waterfalls Flowing Down into the Atrium Pool */}
-        <mesh ref={waterfallLeftRef} position={[-3.3, 9.5, 2.2]}>
-          <planeGeometry args={[1.65, 18.5]} />
+        {/* Twin Cascading Waterfalls */}
+        <mesh ref={waterfallLeftRef} position={[-3.6, 10.2, 2.5]}>
+          <planeGeometry args={[1.8, 20]} />
           <meshPhysicalMaterial
-            color="#b7e7f9"
+            color="#b8e8fb"
             transparent
-            opacity={0.44}
-            roughness={0.08}
-            metalness={0.12}
-            clearcoat={0.95}
+            opacity={0.48}
+            roughness={0.05}
+            metalness={0.1}
+            clearcoat={1.0}
             side={THREE.DoubleSide}
             depthWrite={false}
           />
         </mesh>
-        <mesh ref={waterfallRightRef} position={[3.3, 9.5, 2.2]}>
-          <planeGeometry args={[1.65, 18.5]} />
+        <mesh ref={waterfallRightRef} position={[3.6, 10.2, 2.5]}>
+          <planeGeometry args={[1.8, 20]} />
           <meshPhysicalMaterial
-            color="#b7e7f9"
+            color="#b8e8fb"
             transparent
-            opacity={0.44}
-            roughness={0.08}
-            metalness={0.12}
-            clearcoat={0.95}
+            opacity={0.48}
+            roughness={0.05}
+            metalness={0.1}
+            clearcoat={1.0}
             side={THREE.DoubleSide}
             depthWrite={false}
           />
         </mesh>
       </group>
 
-      {/* Suspended Architectural Champagne-Gold Atrium Halo Chandeliers */}
-      {[16, 29, 41].map((hy, idx) => (
-        <mesh key={`halo-${idx}`} position={[0, hy, 2.5]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[6.2 - idx * 0.7, 0.11, 10, 48]} />
+      {/* Suspended Champagne-Gold Atrium Halo Chandeliers */}
+      {[18, 31, 44].map((hy, idx) => (
+        <mesh key={`halo-${idx}`} position={[0, hy, 3]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[6.8 - idx * 0.8, 0.12, 12, 52]} />
           <meshStandardMaterial
-            color="#e2c287"
-            emissive="#fff2d6"
-            emissiveIntensity={isNight ? 1.5 : 0.55}
-            roughness={0.22}
-            metalness={0.82}
+            color="#e4c48a"
+            emissive="#fff4dc"
+            emissiveIntensity={isNight ? 1.8 : 0.65}
+            roughness={0.18}
+            metalness={0.88}
+            envMapIntensity={0.9}
           />
         </mesh>
       ))}
 
-      {/* Central Ground-Floor Atrium Reflecting Pool, Decorative Gold Fountain & Stepping Stone Bridge */}
-      <group position={[0, 0.3, 3.8]}>
-        <mesh ref={atriumWaterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-          <planeGeometry args={[7.2, 13.5]} />
+      {/* Central Atrium Reflecting Pool + Gold Fountain + Stepping Stones */}
+      <group position={[0, 0.3, 4.5]}>
+        <mesh ref={atriumWaterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+          <planeGeometry args={[8.2, 15]} />
           <meshPhysicalMaterial
-            color={isNight ? "#0d2b45" : "#7ac7e3"}
-            roughness={0.07}
-            metalness={0.18}
-            clearcoat={0.95}
+            color={isNight ? "#0a2840" : "#72c0e0"}
+            roughness={0.04}
+            metalness={0.2}
+            clearcoat={1.0}
+            clearcoatRoughness={0.01}
+            ior={1.33}
+            transmission={0.25}
+            thickness={0.8}
+            attenuationColor={isNight ? "#061828" : "#58b8e0"}
+            attenuationDistance={3.0}
           />
         </mesh>
-        {/* Multi-Tier Champagne-Gold Decorative Atrium Fountain */}
-        <group position={[0, 0.05, 0]}>
-          <mesh position={[0, 0.25, 0]}>
-            <cylinderGeometry args={[1.9, 2.1, 0.45, 24]} />
-            <meshStandardMaterial color="#f5f1e8" roughness={0.35} />
+        {/* Multi-Tier Gold Fountain */}
+        <group position={[0, 0.06, 0]}>
+          <mesh position={[0, 0.28, 0]}>
+            <cylinderGeometry args={[2.1, 2.4, 0.5, 28]} />
+            <meshStandardMaterial
+              map={archTextures.stoneMap}
+              color="#f5f1e8"
+              roughness={0.32}
+              normalMap={archTextures.stoneNormalMap}
+              normalScale={new THREE.Vector2(0.8, 0.8)}
+            />
           </mesh>
-          <mesh position={[0, 0.72, 0]}>
-            <cylinderGeometry args={[1.1, 0.35, 0.48, 20]} />
-            <meshStandardMaterial color="#d6b376" roughness={0.24} metalness={0.84} />
+          <mesh position={[0, 0.8, 0]}>
+            <cylinderGeometry args={[1.2, 0.4, 0.52, 24]} />
+            <meshStandardMaterial
+              color="#d8b87a"
+              roughness={0.18}
+              metalness={0.9}
+              envMapIntensity={0.9}
+            />
           </mesh>
-          <mesh ref={fountainJetRef} position={[0, 1.85, 0]}>
-            <coneGeometry args={[0.42, 2.2, 12, 1, true]} />
+          <mesh ref={fountainJetRef} position={[0, 2.1, 0]}>
+            <coneGeometry args={[0.45, 2.5, 14, 1, true]} />
             <meshPhysicalMaterial
-              color="#d7f3ff"
+              color="#dafbff"
               transparent
-              opacity={0.55}
-              roughness={0.06}
+              opacity={0.6}
+              roughness={0.04}
               side={THREE.DoubleSide}
               depthWrite={false}
             />
           </mesh>
         </group>
-        {[-4.4, 4.4].map((sz, si) => (
-          <mesh key={`stone-${si}`} position={[0, 0.06, sz]}>
-            <boxGeometry args={[4.4, 0.08, 1.25]} />
-            <meshStandardMaterial map={textures.stoneMap} roughness={0.58} />
-          </mesh>
-        ))}
-      </group>
+          {/* Stepping Stone Bridges */}
+          {[-5, 5].map((sz, si) => (
+            <mesh key={`stone-${si}`} position={[0, 0.08, sz]}>
+              <boxGeometry args={[5, 0.1, 1.4]} />
+              <meshStandardMaterial
+                map={archTextures.stoneMap}
+                roughness={0.52}
+                normalMap={archTextures.stoneNormalMap}
+                normalScale={new THREE.Vector2(0.8, 0.8)}
+              />
+            </mesh>
+          ))}
+        </group>
 
-      {/* Dual Panoramic Glass Elevators */}
-      {[-4.2, 4.2].map((ex, i) => (
-        <group key={`elev-${i}`} position={[ex, 0, -14.8]}>
+      {/* Dual Panoramic Glass Elevators with Animated Cabs */}
+      {[-4.6, 4.6].map((ex, i) => (
+        <group key={`elev-${i}`} position={[ex, 0, -16.2]}>
+          {/* Elevator Shaft Glass */}
           <mesh position={[0, roofY / 2, 0]}>
-            <boxGeometry args={[2.6, roofY, 2.6]} />
-            <meshPhysicalMaterial color="#daf1ff" transparent opacity={0.13} roughness={0.08} depthWrite={false} />
+            <boxGeometry args={[2.8, roofY, 2.8]} />
+            <meshPhysicalMaterial
+              color="#dff3ff"
+              transparent
+              opacity={0.11}
+              roughness={0.04}
+              clearcoat={1.0}
+              depthWrite={false}
+            />
           </mesh>
-          <group ref={i === 0 ? elevatorLeftRef : elevatorRightRef} position={[0, 4, 0]}>
+          {/* Elevator Cab */}
+          <group ref={i === 0 ? elevatorLeftRef : elevatorRightRef} position={[0, 4.5, 0]}>
             <mesh>
-              <boxGeometry args={[2.2, 2.9, 2.2]} />
-              <meshStandardMaterial color="#e6edf5" roughness={0.24} metalness={0.65} />
+              <boxGeometry args={[2.4, 3.2, 2.4]} />
+              <meshStandardMaterial
+                color="#e8eef5"
+                roughness={0.2}
+                metalness={0.7}
+                envMapIntensity={0.7}
+              />
             </mesh>
-            <mesh position={[0, 0, 1.12]}>
-              <planeGeometry args={[1.65, 2.2]} />
-              <meshStandardMaterial color="#48DDF5" emissive="#48DDF5" emissiveIntensity={0.65} />
+            <mesh position={[0, 0, 1.25]}>
+              <planeGeometry args={[1.8, 2.5]} />
+              <meshStandardMaterial
+                color="#48DDF5"
+                emissive="#48DDF5"
+                emissiveIntensity={0.75}
+              />
             </mesh>
+            {/* NEURON Logo on Cab */}
+            <Html position={[0, 1.8, 1.3]} center>
+              <div className="text-cyan-400 font-mono text-[10px] font-semibold tracking-wider">NEURON</div>
+            </Html>
           </group>
         </group>
       ))}
 
-      {/* Ground Floor Reception Pavilion & Lounge Sofas */}
-      <group position={[0, 0.3, 13.5]}>
+      {/* Ground Floor Reception Pavilion */}
+      <group position={[0, 0.3, 15]}>
         <mesh castShadow={castShadow} receiveShadow={castShadow}>
-          <boxGeometry args={[10.2, 1.02, 2.0]} />
-          <meshStandardMaterial map={textures.concreteMap} roughness={0.28} />
+          <boxGeometry args={[11.5, 1.1, 2.2]} />
+          <meshStandardMaterial
+            map={archTextures.concreteMap}
+            roughness={0.24}
+            normalMap={archTextures.concreteNormalMap}
+            normalScale={new THREE.Vector2(0.7, 0.7)}
+          />
         </mesh>
-        <mesh position={[0, 0.54, 0]}>
-          <boxGeometry args={[10.4, 0.07, 2.15]} />
-          <meshStandardMaterial map={textures.woodMap} roughness={0.5} />
+        <mesh position={[0, 0.58, 0]}>
+          <boxGeometry args={[11.8, 0.08, 2.4]} />
+          <meshStandardMaterial
+            map={archTextures.woodMap}
+            roughness={0.45}
+            normalMap={archTextures.woodNormalMap}
+            normalScale={new THREE.Vector2(0.6, 0.6)}
+          />
         </mesh>
-        {[-9.5, 9.5].map((sx, idx) => (
-          <group key={`lounge-${idx}`} position={[sx, 0, -1.6]}>
-            <mesh position={[0, 0.28, 0]}>
-              <boxGeometry args={[3.8, 0.45, 1.2]} />
-              <meshStandardMaterial color="#475569" roughness={0.85} />
+        {[-10.8, 10.8].map((sx, idx) => (
+          <group key={`lounge-${idx}`} position={[sx, 0, -1.8]}>
+            <mesh position={[0, 0.3, 0]}>
+              <boxGeometry args={[4.2, 0.5, 1.3]} />
+              <meshStandardMaterial color="#3d4a5c" roughness={0.82} />
             </mesh>
-            <mesh position={[0, 0.62, -0.48]}>
-              <boxGeometry args={[3.8, 0.48, 0.24]} />
-              <meshStandardMaterial color="#334155" roughness={0.85} />
+            <mesh position={[0, 0.68, -0.52]}>
+              <boxGeometry args={[4.2, 0.52, 0.26]} />
+              <meshStandardMaterial color="#2a3548" roughness={0.82} />
             </mesh>
           </group>
         ))}
+        {/* Reception Desk */}
+        <group position={[0, 0, 5.2]}>
+          <mesh position={[0, 0.55, 0]} castShadow={castShadow}>
+            <boxGeometry args={[6.5, 1.1, 0.8]} />
+            <meshStandardMaterial
+              map={archTextures.concreteMap}
+              color="#1a2230"
+              roughness={0.25}
+              metalness={0.65}
+            />
+          </mesh>
+          <Html position={[0, 1.6, 0.5]} center>
+            <div className="text-center">
+              <div className="font-mono text-[11px] font-semibold text-cyan-300 tracking-wider">NEURON</div>
+              <div className="text-[9px] text-slate-400">TITAN X HEADQUARTERS</div>
+            </div>
+          </Html>
+        </group>
       </group>
 
-      {/* Five Specialized Futuristic Technology Laboratories (F5 Ops, F6 Innovation, F8 AI, F9 Robotics, F10 Boardroom) */}
+      {/* NEURON Branding Monument at Plaza */}
+      <group ref={neuronBrandingRef} position={[0, 0.5, 48]}>
+        <mesh position={[0, 3.2, 0]} castShadow={castShadow}>
+          <boxGeometry args={[0.6, 6.4, 0.6]} />
+          <meshStandardMaterial
+            color="#0a1424"
+            roughness={0.15}
+            metalness={0.85}
+            emissive="#48DDF5"
+            emissiveIntensity={0.7}
+            envMapIntensity={0.9}
+          />
+        </mesh>
+        <mesh position={[0, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[4, 1.2]} />
+          <meshStandardMaterial
+            color="#0a1424"
+            transparent
+            opacity={0.9}
+            emissive="#48DDF5"
+            emissiveIntensity={0.5}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+        <Html position={[0, -0.8, 0]} center>
+          <div className="text-center">
+            <div className="font-mono text-[10px] font-bold text-cyan-300 tracking-widest">NEURON</div>
+            <div className="text-[8px] text-slate-400 tracking-wide">TITAN X</div>
+          </div>
+        </Html>
+      </group>
+
+      {/* Five Specialized Technology Laboratories */}
       <HQTechLabs
         animateEnvironment={animateEnvironment}
         reducedMotion={reducedMotion}
         dashboard={dashboard}
+        activeMeetings={activeMeetings}
         activeZone={cameraPreset}
         onFocusZone={(zone) => {
-          const flMap = { ai_lab: 8, robotics_lab: 9, innovation: 6, exec_boardroom: 10, ops_center: 5 };
-          onFocusPreset(zone, flMap[zone]);
+          const flMap: Record<string, number> = { ai_lab: 8, robotics_lab: 9, innovation: 6, exec_boardroom: 10, ops_center: 5, security_soc: 6, data_vault: 7, design_studio: 3, qa_lab: 4, marketing_warroom: 3, finance_terminal: 2, hr_collab: 1 };
+          onFocusPreset(zone, flMap[zone] ?? 0);
         }}
       />
 
-      {/* GPU-Instanced Realistic Multi-Branch Trees, Benches, Planters & Campus Skyline (5 draw calls) */}
+      {/* GPU-Instanced Campus Landscaping */}
       <HQLandscaping isNight={isNight} castShadow={castShadow} />
 
-      {/* GPU-Instanced Structured Wing Offices, Conference Rooms & 120 Human Employees */}
+      {/* GPU-Instanced Wing Offices & Conference Suites */}
       <HQOfficeFurnishing
         employees={employees}
+        activeMeetings={activeMeetings}
+        activeFloor={activeFloor}
         selectedEmployeeId={selectedEmployee?.id ?? null}
         castShadow={castShadow}
+        onSelectFloor={onSelectFloor}
+      />
+
+      {/* 120 Realistic Human Employees */}
+      <HQHumanWorkforce3D
+        employees={employees}
+        activeMeetings={activeMeetings}
+        activeFloor={activeFloor}
+        selectedEmployeeId={selectedEmployee?.id ?? null}
+        quality={quality}
+        animateEnvironment={animateEnvironment}
+        reducedMotion={reducedMotion}
         onSelectEmployee={onSelectEmployee}
+      />
+
+      {/* Real-time Work Activity Visualization */}
+      <WorkActivityVisual
+        activeFloor={activeFloor}
+        departments={dashboard?.departments ?? []}
+        employees={employees}
+        animateEnvironment={animateEnvironment}
+        reducedMotion={reducedMotion}
+        quality={quality}
       />
     </group>
   );

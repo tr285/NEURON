@@ -514,6 +514,11 @@ export function decideCollectiveApproval(approvalId: string, approved: boolean) 
   });
 }
 
+export function fetchCollectiveApprovals(objectiveId?: string) {
+  const qs = objectiveId ? `?objective_id=${encodeURIComponent(objectiveId)}` : "";
+  return request<{ approvals: import("./types").CollectiveApproval[] }>(`/collective/approvals${qs}`);
+}
+
 export function investigateCollectiveConflict(conflictId: string) {
   return request<import("./types").CollectiveObjectiveDetail>(`/collective/conflicts/${conflictId}/investigate`, {
     method: "POST",
@@ -1045,6 +1050,22 @@ export interface CompanyProject {
   tasks?: CompanyTask[];
 }
 
+export interface ActiveCompanyMeeting {
+  id: string;
+  title: string;
+  agenda: string;
+  floor_number: number;
+  department_id: string;
+  department_name: string;
+  room_type: "floor_conference" | "exec_boardroom";
+  channel_id: string;
+  participant_ids: string[];
+  messages_count: number;
+  transcript: Array<Record<string, unknown>>;
+  started_at: string;
+  expires_at: string;
+}
+
 export interface CompanyDashboard {
   user_scope: string;
   employees: {
@@ -1056,6 +1077,7 @@ export interface CompanyDashboard {
     failed: number;
   };
   projects_total: number;
+  active_meetings?: ActiveCompanyMeeting[];
   tasks: {
     total: number;
     active_queue: number;
@@ -1185,9 +1207,51 @@ export function fetchCompanyMessages(channelId?: string, limit = 60) {
 }
 
 export function holdCeoAllHands(title: string, agenda: string) {
-  return request<{ channel_id: string; messages_count: number }>("/company/meetings/all-hands", {
+  return request<ActiveCompanyMeeting>("/company/meetings/all-hands", {
     method: "POST",
     body: JSON.stringify({ title, agenda }),
+  });
+}
+
+export function fetchActiveCompanyMeetings() {
+  return request<ActiveCompanyMeeting[]>("/company/meetings/active");
+}
+
+export function conveneCompanyMeeting(payload: {
+  title: string;
+  agenda: string;
+  department_id?: string | null;
+  floor_number?: number | null;
+  duration_seconds?: number;
+}) {
+  return request<ActiveCompanyMeeting>("/company/meetings", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function endCompanyMeeting(meetingId: string) {
+  return request<{ ended: boolean; meeting_id: string; released_participants: number }>(
+    `/company/meetings/${encodeURIComponent(meetingId)}/end`,
+    { method: "POST" }
+  );
+}
+
+export function assignCompanyEmployeeTask(
+  empId: string,
+  payload: {
+    task: string;
+    title?: string;
+    project_id?: string | null;
+    execute_async?: boolean;
+    preferred_provider?: string | null;
+    preferred_model?: string | null;
+    auto_learn?: boolean;
+  }
+) {
+  return request<CompanyProject>(`/company/employees/${encodeURIComponent(empId)}/assign`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -1310,4 +1374,58 @@ export function exportCompanySftDataset(minScore = 80) {
   }>(`/company/training/export-sft?min_score=${minScore}`, {
     method: "POST",
   });
+}
+
+export function fetchCompanyLivingWorldActivity() {
+  return request<{
+    departments: Record<string, {
+      department_id: string;
+      floor_number: number;
+      active_employees: number;
+      total_employees: number;
+      activity_count: number;
+      recent_activities: Array<{
+        employee_id: string;
+        employee_name: string;
+        task_type: string;
+        description: string;
+        timestamp: string;
+      }>;
+      build_status: { status: string; last_run: string } | null;
+      test_status: { status: string; last_run: string } | null;
+      deploy_status: { status: string; last_run: string } | null;
+      security_alerts: number;
+      last_update: string;
+    }>;
+    global: {
+      total_active: number;
+      total_employees: number;
+      timestamp: string;
+    };
+  }>("/company/living-world/activity");
+}
+
+export function fetchCompanyFloorActivity(floorNumber: number) {
+  return request<{
+    floor_number: number;
+    departments: Record<string, {
+      department_id: string;
+      floor_number: number;
+      active_employees: number;
+      total_employees: number;
+      activity_count: number;
+      recent_activities: Array<{
+        employee_id: string;
+        employee_name: string;
+        task_type: string;
+        description: string;
+        timestamp: string;
+      }>;
+      build_status: { status: string; last_run: string } | null;
+      test_status: { status: string; last_run: string } | null;
+      deploy_status: { status: string; last_run: string } | null;
+      security_alerts: number;
+      last_update: string;
+    }>;
+  }>(`/company/living-world/floor/${floorNumber}`);
 }

@@ -24,11 +24,11 @@ struct BackendProcessState {
 fn is_backend_healthy() -> bool {
     if let Ok(mut stream) = TcpStream::connect_timeout(
         &"127.0.0.1:8765".parse().unwrap(),
-        Duration::from_millis(250),
+        Duration::from_millis(500),
     ) {
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
         let _ = stream.write_all(b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
-        let mut buf = [0u8; 64];
+        let mut buf = [0u8; 128];
         if let Ok(n) = stream.read(&mut buf) {
             let head = String::from_utf8_lossy(&buf[..n]);
             return head.contains("200 OK");
@@ -109,20 +109,25 @@ fn spawn_backend_if_needed(app: &AppHandle) -> Result<bool, String> {
         *mgr = true;
     }
 
-    // Wait briefly (up to 10s) for FastAPI health
-    for _ in 0..40 {
+    // Wait for FastAPI health (up to 25s - backend has async startup tasks with 10s+15s timeouts)
+    for attempt in 1..=100 {
         if is_backend_healthy() {
+            eprintln!("[NEURON] Backend sidecar healthy after {} attempts", attempt);
             return Ok(true);
+        }
+        if attempt % 20 == 0 {
+            eprintln!("[NEURON] Waiting for backend startup... ({}/100)", attempt);
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Ok(true)
+    Err("Backend sidecar failed to become healthy within 25 seconds".to_string())
 }
 
 fn stop_owned_backend(app: &AppHandle) {
     if let Some(state) = app.try_state::<BackendProcessState>() {
         let is_managed = state.managed_by_app.lock().map(|g| *g).unwrap_or(false);
         if !is_managed {
+            eprintln!("[NEURON] Backend not managed by app, skipping stop");
             return;
         }
         if let Ok(mut guard) = state.child.lock() {
@@ -134,7 +139,7 @@ fn stop_owned_backend(app: &AppHandle) {
                     // Send graceful SIGTERM to the entire sidecar process group
                     let _ = Command::new("/bin/kill").args(["-TERM", &pgid_arg]).output();
 
-                    let deadline = Instant::now() + Duration::from_secs(3);
+                    let deadline = Instant::now() + Duration::from_secs(5);
                     let mut exited = false;
                     while Instant::now() < deadline {
                         if let Ok(Some(_)) = child.try_wait() {
@@ -153,9 +158,12 @@ fn stop_owned_backend(app: &AppHandle) {
                     }
 
                     if !exited {
+                        eprintln!("[NEURON] Backend did not exit gracefully, sending SIGKILL");
                         let _ = Command::new("/bin/kill").args(["-KILL", &pgid_arg]).output();
                         let _ = child.kill();
                         let _ = child.wait();
+                    } else {
+                        eprintln!("[NEURON] Backend sidecar stopped gracefully");
                     }
                 }
                 #[cfg(not(unix))]

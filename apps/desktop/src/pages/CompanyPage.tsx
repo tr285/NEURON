@@ -46,6 +46,7 @@ import {
   type CompanyProposal,
   type CompanyTrainingStatus,
 } from "../lib/api";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 type TabId = "overview" | "directory" | "projects" | "comms" | "learning" | "audit";
 
@@ -82,7 +83,7 @@ export function CompanyPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [d, emps, projs, msgs, learn, props, logs, tStatus] = await Promise.all([
+      const [d, emps, projs, msgs, learn, props, logs, tStatus] = await Promise.allSettled([
         fetchCompanyDashboard(),
         fetchCompanyEmployees({
           department_id: deptFilter || undefined,
@@ -95,23 +96,46 @@ export function CompanyPage() {
         fetchCompanyLearning(),
         fetchCompanyProposals(),
         fetchCompanyAuditLogs(50),
-        fetchCompanyTrainingStatus().catch(() => null),
+        fetchCompanyTrainingStatus(),
       ]);
-      setDash(d);
-      setEmployees(emps);
-      setProjects(projs);
-      setMessages(msgs);
-      setLearning(learn);
-      setProposals(props);
-      setAuditLogs(logs);
-      setTrainingStatus(tStatus);
-      if (projs.length > 0 && !selectedProject) {
-        const detail = await fetchCompanyProjectDetail(projs[0].id).catch(() => null);
-        if (detail) setSelectedProject(detail);
+
+      if (d.status === "fulfilled") setDash(d.value);
+      else { setDash(null); recordDiagnostic("warn", `Company dashboard failed: ${d.reason instanceof Error ? d.reason.message : "Unknown"}`); }
+
+      if (emps.status === "fulfilled") setEmployees(emps.value);
+      else { setEmployees([]); recordDiagnostic("warn", `Company employees failed: ${emps.reason instanceof Error ? emps.reason.message : "Unknown"}`); }
+
+      if (projs.status === "fulfilled") setProjects(projs.value);
+      else { setProjects([]); recordDiagnostic("warn", `Company projects failed: ${projs.reason instanceof Error ? projs.reason.message : "Unknown"}`); }
+
+      if (msgs.status === "fulfilled") setMessages(msgs.value);
+      else { setMessages([]); recordDiagnostic("warn", `Company messages failed: ${msgs.reason instanceof Error ? msgs.reason.message : "Unknown"}`); }
+
+      if (learn.status === "fulfilled") setLearning(learn.value);
+      else { setLearning([]); recordDiagnostic("warn", `Company learning failed: ${learn.reason instanceof Error ? learn.reason.message : "Unknown"}`); }
+
+      if (props.status === "fulfilled") setProposals(props.value);
+      else { setProposals([]); recordDiagnostic("warn", `Company proposals failed: ${props.reason instanceof Error ? props.reason.message : "Unknown"}`); }
+
+      if (logs.status === "fulfilled") setAuditLogs(logs.value);
+      else { setAuditLogs([]); recordDiagnostic("warn", `Company audit logs failed: ${logs.reason instanceof Error ? logs.reason.message : "Unknown"}`); }
+
+      if (tStatus.status === "fulfilled") setTrainingStatus(tStatus.value);
+      else { setTrainingStatus(null); recordDiagnostic("warn", `Company training status failed: ${tStatus.reason instanceof Error ? tStatus.reason.message : "Unknown"}`); }
+
+      if (projs.status === "fulfilled" && projs.value.length > 0 && !selectedProject) {
+        try {
+          const detail = await fetchCompanyProjectDetail(projs.value[0].id);
+          setSelectedProject(detail);
+        } catch (err) {
+          recordDiagnostic("warn", `Project detail fetch failed: ${err instanceof Error ? err.message : "Unknown"}`);
+        }
       }
+
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load TITAN X Company Dashboard");
+      recordDiagnostic("warn", `Company dashboard load failed: ${err instanceof Error ? err.message : "Unknown"}`);
     }
   }, [deptFilter, floorFilter, search, selectedProject]);
 

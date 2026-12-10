@@ -173,12 +173,13 @@ class CompanyCommsService:
 
         depts = self.registry.list_departments(user_scope=user_scope)
         posted: list[dict[str, Any]] = []
+        stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
         posted.append(
             self.post_message(
                 channel_id=chan_id,
                 sender_id=ceo_id,
                 purpose="ceo_meeting_call",
-                content=f"[All-Hands: {title}] Agenda: {agenda}. Department leads, report grounded status.",
+                content=f"[All-Hands: {title} · {stamp}] Agenda: {agenda}. Department leads, report grounded status.",
                 user_scope=user_scope,
             )
         )
@@ -205,8 +206,10 @@ class CompanyCommsService:
                         user_scope=user_scope,
                     )
                 )
-            except NeuronError:
-                break
+            except NeuronError as exc:
+                if getattr(exc, "code", "") == "BUDGET_EXHAUSTED":
+                    break
+                continue  # LOOP_GUARD duplicate on a repeated all-hands must not truncate the rest of the reports
 
         return {"channel_id": chan_id, "title": title, "messages_count": len(posted), "transcript": posted}
 

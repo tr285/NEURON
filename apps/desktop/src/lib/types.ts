@@ -1,5 +1,6 @@
 export type NavSection =
   | "world"
+  | "command"
   | "coding"
   | "product"
   | "organization"

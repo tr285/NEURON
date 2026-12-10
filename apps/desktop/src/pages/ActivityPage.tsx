@@ -7,6 +7,7 @@ import {
   updateNotificationStatus,
 } from "../lib/api";
 import type { LiveEvent, NotificationRecord } from "../lib/types";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 export function ActivityPage() {
   const [events, setEvents] = useState<LiveEvent[]>([]);
@@ -33,7 +34,9 @@ export function ActivityPage() {
   };
 
   useEffect(() => {
-    void loadSnapshot().catch(() => {});
+    void loadSnapshot().catch((err) => {
+      recordDiagnostic("warn", `Activity snapshot failed: ${err instanceof Error ? err.message : "Unknown"}`);
+    });
   }, []);
 
   useEffect(() => {

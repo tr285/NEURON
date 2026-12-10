@@ -21,6 +21,7 @@ import type {
   LiveEvent,
   ProjectSummary,
 } from "../lib/types";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 const ENTITY_COLORS: Record<string, string> = {
   Project: "#22d3ee",
@@ -65,7 +66,9 @@ export function BrainPage() {
   }, [projectId, entityType, search]);
 
   useEffect(() => {
-    void load().catch(() => {});
+    void load().catch((err) => {
+      recordDiagnostic("warn", `Brain page load failed: ${err instanceof Error ? err.message : "Unknown"}`);
+    });
   }, [load]);
 
   // Live WebSocket subscription driving real neural state highlights

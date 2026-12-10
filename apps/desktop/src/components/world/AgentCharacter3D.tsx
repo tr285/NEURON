@@ -423,7 +423,7 @@ function attachDistinctiveAccessories(
   }
 }
 
-function cloneAndStyleCharacter(
+export function cloneAndStyleCharacter(
   sourceScene: THREE.Object3D,
   profile: CharacterProfile,
   agentName: string

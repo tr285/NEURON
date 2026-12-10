@@ -56,6 +56,7 @@ import type {
   ProjectSummary,
   RepositoryMapData,
 } from "../lib/types";
+import { recordDiagnostic } from "../lib/runtime/diagnostics";
 
 type WorkspaceTab = "workspace" | "intel" | "engineering" | "diff" | "terminal" | "providers" | "history";
 
@@ -129,39 +130,61 @@ export function AutonomousCodingPage() {
     if (!activeProjectId) return;
     void fetchRepositoryMap(activeProjectId)
       .then(setRepoMap)
-      .catch(() => setRepoMap(null));
+      .catch((err) => { setRepoMap(null); recordDiagnostic("warn", `Repository map failed: ${err instanceof Error ? err.message : "Unknown"}`); });
     void fetchProjectArchitecture(activeProjectId)
       .then(setArchReport)
-      .catch(() => setArchReport(null));
+      .catch((err) => { setArchReport(null); recordDiagnostic("warn", `Project architecture failed: ${err instanceof Error ? err.message : "Unknown"}`); });
     void fetchProjectDependencyGraph(activeProjectId)
       .then((res) => setGraphStats({ nodes: res.graph.nodes.length, edges: res.graph.edges.length }))
-      .catch(() => setGraphStats(null));
+      .catch((err) => { setGraphStats(null); recordDiagnostic("warn", `Dependency graph failed: ${err instanceof Error ? err.message : "Unknown"}`); });
     void fetchProjectPersistentMemory(activeProjectId)
       .then(setProjMemory)
-      .catch(() => setProjMemory(null));
-    void Promise.all([
-      fetchEngineeringProgress(activeProjectId).catch(() => null),
-      fetchEngineeringCoverage(activeProjectId).catch(() => null),
-      fetchEngineeringSecurity(activeProjectId).catch(() => null),
-      fetchEngineeringPerformance(activeProjectId).catch(() => null),
-      fetchEngineeringBuilds(activeProjectId).catch(() => []),
-      fetchEngineeringReleases(activeProjectId).catch(() => []),
-    ]).then(([progress, coverage, security, perf, builds, releases]) => {
+      .catch((err) => { setProjMemory(null); recordDiagnostic("warn", `Project memory failed: ${err instanceof Error ? err.message : "Unknown"}`); });
+
+    const loadEngineering = async () => {
+      const results = await Promise.allSettled([
+        fetchEngineeringProgress(activeProjectId),
+        fetchEngineeringCoverage(activeProjectId),
+        fetchEngineeringSecurity(activeProjectId),
+        fetchEngineeringPerformance(activeProjectId),
+        fetchEngineeringBuilds(activeProjectId),
+        fetchEngineeringReleases(activeProjectId),
+      ]);
+
+      const progress = results[0].status === "fulfilled" ? results[0].value : undefined;
+      const coverage = results[1].status === "fulfilled" ? results[1].value : undefined;
+      const security = results[2].status === "fulfilled" ? results[2].value : undefined;
+      const perf = results[3].status === "fulfilled" ? results[3].value : undefined;
+      const builds = results[4].status === "fulfilled" ? results[4].value : [];
+      const releases = results[5].status === "fulfilled" ? results[5].value : [];
+
+      results.forEach((r, i) => {
+        if (r.status === "rejected") {
+          const names = ["progress", "coverage", "security", "performance", "builds", "releases"];
+          recordDiagnostic("warn", `Engineering ${names[i]} failed: ${r.reason instanceof Error ? r.reason.message : "Unknown"}`);
+        }
+      });
+
       setEngSummary({
-        progress: progress ?? undefined,
-        coverage: coverage ?? undefined,
-        security: security ?? undefined,
+        progress,
+        coverage,
+        security,
         perfCount: perf ? perf.code_findings.length + perf.db_query_findings.length : 0,
         buildsCount: builds.length,
         releasesCount: releases.length,
       });
-    });
+    };
+    void loadEngineering();
   }, [activeProjectId]);
 
   useEffect(() => {
     if (!activeTask?.id) return;
-    void fetchCodingTaskLogs(activeTask.id).then(setLogs).catch(() => setLogs([]));
-    void fetchCodingCommandHistory(activeTask.id).then(setCmdHistory).catch(() => {});
+    void fetchCodingTaskLogs(activeTask.id)
+      .then(setLogs)
+      .catch((err) => { setLogs([]); recordDiagnostic("warn", `Task logs failed: ${err instanceof Error ? err.message : "Unknown"}`); });
+    void fetchCodingCommandHistory(activeTask.id)
+      .then(setCmdHistory)
+      .catch((err) => { recordDiagnostic("warn", `Command history failed: ${err instanceof Error ? err.message : "Unknown"}`); });
   }, [activeTask?.id, activeTask?.status]);
 
   async function handleStartTask() {

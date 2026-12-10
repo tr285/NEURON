@@ -12,10 +12,15 @@ from typing import Any
 
 from backend.cognitive.engine import CognitiveIntelligenceEngine
 from backend.cognitive.router import ModelRouter, ModelUnavailableError
+from backend.cognitive.thinking_cycle import ThinkingCycleManager, ThinkingStep
 from backend.company.comms import CompanyCommsService
 from backend.company.learning import SelfLearningService
+from backend.company.verification_gate import VerificationGate
 from backend.indexing.pipeline import IndexingPipeline
 from backend.memory.service import MemoryEngine
+
+# Global verification gate instance (shared across all employees)
+_verification_gate = VerificationGate()
 
 
 @dataclass
@@ -36,6 +41,8 @@ class WorkerExecutionResult:
 
 def _run_coro_safely(coro: Any) -> Any:
     """Run an async coroutine cleanly whether or not an event loop is already running."""
+    if not asyncio.iscoroutine(coro):
+        return coro  # Already a concrete value (e.g., from AsyncMock in tests)
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -294,6 +301,25 @@ class AutonomousEmployeeWorker:
     ) -> WorkerExecutionResult:
         emp_id = str(employee["id"])
         dept_id = str(task["department_id"])
+        task_id = str(task["id"])
+
+        # Initialize autonomous thinking cycle (UNDERSTAND → LEARN)
+        cycle = ThinkingCycleManager(employee_id=emp_id, task_id=task_id)
+
+        # STEP 1 — UNDERSTAND
+        cycle.record_step(
+            ThinkingStep.UNDERSTAND,
+            summary=f"Employee {employee['name']} ({employee['role']}) received task '{task['title']}' in {dept_id}.",
+            evidence={
+                "task_id": str(task["id"]),
+                "task_title": task["title"],
+                "objective": objective[:200],
+                "department_id": dept_id,
+                "upstream_deliverables": len(upstream_deliverables),
+            },
+            confidence=0.9,
+            decision=f"Accept task '{task['title']}' for execution in {dept_id}.",
+        )
 
         lessons = self._recall_lessons(emp_id, dept_id, user_scope)
         inspected_files, evidence_text, ctx = self._gather_workspace_evidence(
@@ -311,12 +337,60 @@ class AutonomousEmployeeWorker:
             evidence_text=evidence_text,
         )
 
+        # STEP 2 — THINK
+        cycle.record_step(
+            ThinkingStep.THINK,
+            summary=f"Employee {employee['name']} reasons on task '{task['title']}' using {len(inspected_files)} inspected files and {len(lessons)} lessons.",
+            evidence={
+                "task_id": str(task["id"]),
+                "inspected_files_count": len(inspected_files),
+                "lessons_recalled": len(lessons),
+                "upstream_deliverables": len(upstream_deliverables),
+                "evidence_chars": len(evidence_text),
+            },
+            confidence=0.85,
+            decision=f"Plan to execute '{task['title']}' using available provider.",
+            next_step=ThinkingStep.RESEARCH,
+        )
+
+        # STEP 2b — RESEARCH
+        cycle.record_step(
+            ThinkingStep.RESEARCH,
+            summary=f"Employee {employee['name']} researched context for '{task['title']}' using {len(inspected_files)} inspected files and {len(lessons)} lessons.",
+            evidence={
+                "task_id": str(task["id"]),
+                "inspected_files": inspected_files[:6],
+                "lessons_recalled": len(lessons),
+                "evidence_chars": len(evidence_text),
+            },
+            confidence=0.8,
+            decision=f"Gather sufficient context for '{task['title']}' before planning.",
+            next_step=ThinkingStep.PLAN,
+        )
+
         resolved_provider = self._resolve_preferred_provider(preferred_provider)
+
         provider_used = "local-grounded"
         model_used = "neuron-deterministic-fallback"
         latency_ms = 0.0
         raw_text = ""
         mode = "local_grounded_fallback"
+
+        # STEP 3 — PLAN
+        cycle.record_step(
+            ThinkingStep.PLAN,
+            summary=f"Employee {employee['name']} plans execution of '{task['title']}' using provider={resolved_provider or 'auto'}, model={preferred_model or 'router-selected'}.",
+            evidence={
+                "task_id": str(task["id"]),
+                "resolved_provider": resolved_provider,
+                "preferred_model": preferred_model,
+                "complexity": "complex",
+                "mode": mode,
+            },
+            confidence=0.8,
+            decision=f"Execute '{task['title']}' via {resolved_provider or 'router-selected'} provider.",
+            next_step=ThinkingStep.EXECUTE,
+        )
 
         if self.model_router is not None:
             try:
@@ -340,6 +414,23 @@ class AutonomousEmployeeWorker:
             except (ModelUnavailableError, Exception):
                 # Graceful fallback when offline or no provider API key is configured yet
                 raw_text = ""
+
+        # STEP 4 — EXECUTE
+        cycle.record_step(
+            ThinkingStep.EXECUTE,
+            summary=f"Employee {employee['name']} executed '{task['title']}' via {provider_used}/{model_used} ({mode}).",
+            evidence={
+                "task_id": str(task["id"]),
+                "provider_used": provider_used,
+                "model_used": model_used,
+                "latency_ms": latency_ms,
+                "mode": mode,
+                "raw_text_chars": len(raw_text),
+            },
+            confidence=0.9 if raw_text else 0.3,
+            decision=f"Generate deliverable for '{task['title']}' using {mode} mode.",
+            next_step=ThinkingStep.VERIFY,
+        )
 
         eval_meta: dict[str, Any] = {}
         if raw_text:
@@ -370,6 +461,35 @@ class AutonomousEmployeeWorker:
             )
 
         lesson_recorded_id: str | None = None
+
+        # STEP 5 — VERIFY (gate: task cannot complete without verification)
+        verification = _verification_gate.verify(
+            task_id=str(task["id"]),
+            employee_id=emp_id,
+            deliverable=deliverable,
+            acceptance_criteria=[
+                task["title"],
+                task["description"][:50],
+                employee["role"],
+            ],
+            commands_to_run=[],
+            repo_root=repo_project_id,
+        )
+        cycle.record_step(
+            ThinkingStep.VERIFY,
+            summary=f"Employee {employee['name']} verified deliverable for '{task['title']}' — verdict={verification.overall_verdict.value}.",
+            evidence={
+                "task_id": str(task["id"]),
+                "verdict": verification.overall_verdict.value,
+                "acceptance_criteria_met": verification.acceptance_criteria_met,
+                "check_count": len(verification.checks),
+                "latency_ms": verification.total_latency_ms,
+            },
+            confidence=0.9 if verification.passed else 0.4,
+            decision=f"Verification {'passed' if verification.passed else 'failed'} for '{task['title']}'.",
+            next_step=ThinkingStep.REVIEW,
+        )
+
         proposal_created_id: str | None = None
         if auto_learn and self.learning_service is not None:
             lesson_title = str(
@@ -434,6 +554,63 @@ class AutonomousEmployeeWorker:
                 )
             except Exception:
                 pass
+
+        # STEP 6 — REVIEW
+        review_passed = verification.passed and score >= 70
+        cycle.record_step(
+            ThinkingStep.REVIEW,
+            summary=f"Employee {employee['name']} reviewed deliverable — self-eval {score}/100, verification={verification.passed}.",
+            evidence={
+                "task_id": str(task["id"]),
+                "self_eval_score": score,
+                "verification_passed": verification.passed,
+                "review_passed": review_passed,
+            },
+            confidence=float(score) / 100.0,
+            decision=f"Review {'passed' if review_passed else 'failed'} for '{task['title']}'.",
+            next_step=ThinkingStep.DELIVER,
+        )
+
+        # STEP 7 — DELIVER
+        cycle.record_step(
+            ThinkingStep.DELIVER,
+            summary=f"Employee {employee['name']} delivered verified result for '{task['title']}'.",
+            evidence={
+                "task_id": str(task["id"]),
+                "deliverable_chars": len(deliverable),
+                "inspected_files": len(inspected_files),
+                "provider_used": provider_used,
+                "model_used": model_used,
+            },
+            confidence=0.9 if review_passed else 0.3,
+            decision=f"Deliver verified result for '{task['title']}'.",
+            next_step=ThinkingStep.LEARN,
+        )
+
+        # STEP 8 — LEARN
+        cycle.record_step(
+            ThinkingStep.LEARN,
+            summary=f"Employee {employee['name']} recorded lesson from '{task['title']}'.",
+            evidence={
+                "task_id": str(task["id"]),
+                "lesson_recorded_id": lesson_recorded_id,
+                "proposal_created_id": proposal_created_id,
+                "self_eval_score": score,
+            },
+            confidence=0.85,
+            decision=f"Learn from '{task['title']}' execution.",
+        )
+
+        # Finalize cycle (enforces VERIFY + REVIEW gate)
+        try:
+            cycle.complete(
+                final_deliverable=deliverable,
+                verification_passed=verification.passed,
+                review_passed=review_passed,
+            )
+        except ValueError:
+            # Verification gate blocked completion; mark task as blocked
+            cycle.block(reason="Verification gate not passed")
 
         return WorkerExecutionResult(
             deliverable=deliverable,

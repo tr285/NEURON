@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import asyncio
+import logging
+from pathlib import Path
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+import uuid
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.auth_routes import router as auth_router
@@ -19,7 +22,9 @@ from backend.auth.service import AdminService, AuthService
 from backend.company.comms import CompanyCommsService
 from backend.company.learning import SelfLearningService
 from backend.company.orchestrator import CompanyOrchestrator
+from backend.company.employee_model_service import EmployeeModelService
 from backend.company.registry import CompanyRegistryService
+from backend.company.workforce_engine import ConcurrentWorkforceEngine
 from backend.company.training import AgentTrainingService
 from backend.updater.service import UpdaterService
 from backend.coding.architecture_analyzer import ArchitectureAnalyzer
@@ -48,6 +53,9 @@ from backend.product.recommendations import IntelligentRecommendationEngine
 from backend.product.understanding import ProductUnderstandingEngine
 from backend.product.ux_intelligence import UXIntelligenceEngine
 from backend.coding.verification_engine import VerificationEngine
+from backend.cognitive.inference_pool import InferencePool
+from backend.cognitive.local_providers import build_local_adapter
+from backend.cognitive.model_discovery import discover_free_models
 from backend.cognitive.online_registry import OnlineModelRegistry
 from backend.cognitive.router import ModelRouter
 from backend.autonomous.health import ProjectHealthEngine
@@ -55,6 +63,18 @@ from backend.autonomous.impact import ChangeImpactEngine
 from backend.autonomous.insights import ProactiveInsightEngine
 from backend.autonomous.monitor import ProjectMonitorEngine
 from backend.autonomous.scheduler import IntelligentScheduler
+from backend.autonomous.planning_engine import PlanningEngine, SkillRegistry
+from backend.autonomous.living_world_bridge import init_living_world_bridge, get_living_world_bridge
+from backend.autonomous.audit_logger import init_audit_logger, get_audit_logger
+from backend.autonomous.team_orchestrator import TeamOrchestrator
+from backend.autonomous.project_builder import UnifiedProjectBuilder
+from backend.tools.registry import tool_registry
+from backend.tools.engineering import register_core_tools
+from backend.tools.security import register_security_tools
+from backend.tools.game_dev import register_game_dev_tools
+from backend.tools.cloud_devops import register_cloud_devops_tools
+from backend.tools.ai_data import register_ai_data_tools
+from backend.execution.sandbox import SandboxManager, ResourceLimits
 from backend.cognitive.engine import CognitiveIntelligenceEngine
 from backend.collective.engine import CollectiveIntelligenceEngine
 from backend.lab.command_center import MacCommandCenter
@@ -76,7 +96,6 @@ from backend.reports.generator import TechnicalReportGenerator
 from backend.search.retrieval import HybridRetrievalEngine
 from backend.core.csrf import CSRFMiddleware
 from backend.core.rate_limit import RateLimitMiddleware
-from backend.core.ws_auth import WSAuthMiddleware
 from backend.security.autonomous import AutonomousPermissionManager
 from backend.security.boundaries import SecurityHeadersMiddleware
 from backend.world.simulation import WorldSimulationEngine
@@ -102,6 +121,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 }
             },
         )
+        startup_start = asyncio.get_event_loop().time()
+        
         db_manager = DatabaseManager(resolved_settings.db_path)
         migration_runner = MigrationRunner(db_manager, resolved_settings.migrations_dir)
         applied = migration_runner.apply_pending()
@@ -157,7 +178,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             permission_manager=permission_manager,
             event_bus=event_bus,
         )
-        scheduler.recover_stale_jobs()
+        # Run scheduler recovery synchronously (it's fast and non-blocking)
+        try:
+            recovered = scheduler.recover_stale_jobs()
+            if recovered:
+                logger.info("Scheduler recovered stale jobs", count=recovered)
+        except Exception as e:
+            logger.warning("Scheduler recovery failed", error=str(e))
 
         app.state.permission_manager = permission_manager
         app.state.impact_engine = impact_engine
@@ -269,7 +296,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         # Phase 13: Autonomous Project Engineering
         project_orchestrator = ProjectOrchestrator(db_manager)
-        project_orchestrator.resume_interrupted_milestones()
+        # Resume interrupted milestones synchronously (it's fast and non-blocking)
+        try:
+            resumed = project_orchestrator.resume_interrupted_milestones()
+            if resumed:
+                logger.info("Project orchestrator resumed interrupted milestones", count=resumed)
+        except Exception as e:
+            logger.warning("Project orchestrator resume failed", error=str(e))
         app.state.project_orchestrator = project_orchestrator
         app.state.build_manager = BuildManager(db_manager, execution_engine)
         app.state.test_generator = TestGenerationEngine(execution_engine)
@@ -336,20 +369,131 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             autonomous_worker=company_orchestrator.autonomous_worker,
             data_dir=resolved_settings.data_dir,
         )
+
+        # Phase 5: Autonomous Technology Company Engine
+        # Execution Environment
+        sandbox_manager = SandboxManager(Path(resolved_settings.data_dir) / "workspaces")
+        default_limits = ResourceLimits(
+            max_cpu_time_seconds=60,
+            max_memory_bytes=512 * 1024 * 1024,
+            max_processes=32,
+        )
+
+        # Tool Registry
+        default_sandbox = sandbox_manager.get_sandbox("default", default_limits)
+        register_core_tools(
+            sandbox_executor=default_sandbox,
+            project_root=str(resolved_settings.data_dir / "projects"),
+            indexing_pipeline=indexing_pipeline,
+        )
+        register_security_tools(
+            sandbox_executor=default_sandbox,
+            project_root=str(resolved_settings.data_dir / "projects"),
+            permission_manager=permission_manager,
+        )
+        register_game_dev_tools(
+            sandbox_executor=default_sandbox,
+            project_root=str(resolved_settings.data_dir / "projects"),
+        )
+        register_cloud_devops_tools(
+            sandbox_executor=default_sandbox,
+            project_root=str(resolved_settings.data_dir / "projects"),
+        )
+        register_ai_data_tools(
+            sandbox_executor=default_sandbox,
+            project_root=str(resolved_settings.data_dir / "projects"),
+            model_router=model_router,
+        )
+
+        # Planning Engine
+        planning_engine = PlanningEngine(
+            cognitive_engine=app.state.cognitive_engine,
+            tool_registry=tool_registry,
+            model_router=model_router,
+        )
+
+        # Skill Registry
+        skill_registry = SkillRegistry(db_manager)
+
+        # Team Orchestrator
+        team_orchestrator = TeamOrchestrator(
+            db_manager=db_manager,
+            registry=company_registry,
+            comms=company_comms,
+            event_bus=event_bus,
+        )
+
+        # Unified Project Builder
+        project_builder = UnifiedProjectBuilder(
+            db_manager=db_manager,
+            orchestrator=company_orchestrator,
+            registry=company_registry,
+            team_orchestrator=team_orchestrator,
+            planning_engine=planning_engine,
+        )
+
         app.state.company_registry = company_registry
         app.state.company_comms = company_comms
         app.state.company_orchestrator = company_orchestrator
         app.state.company_learning = company_learning
         app.state.company_training = company_training
+        app.state.sandbox_manager = sandbox_manager
+        app.state.tool_registry = tool_registry
+        app.state.planning_engine = planning_engine
+        app.state.skill_registry = skill_registry
+        app.state.team_orchestrator = team_orchestrator
+        app.state.project_builder = project_builder
 
+        # Living World Visual Bridge
+        living_world_bridge = init_living_world_bridge()
+        app.state.living_world_bridge = living_world_bridge
+
+        # NEURON TITAN X Workforce Engine — concurrent scheduler for 120 employees
+        employee_model_service = EmployeeModelService(
+            db_manager=db_manager,
+            registry=company_registry,
+            online_registry=online_registry,
+        )
+        workforce_engine = ConcurrentWorkforceEngine(
+            db_manager=db_manager,
+            registry=company_registry,
+            employee_model_service=employee_model_service,
+            online_registry=online_registry,
+            model_router=model_router,
+            max_concurrent_workers=12,
+            max_concurrent_model_requests=4,
+        )
+        workforce_engine.set_living_world_bridge(living_world_bridge)
+        app.state.employee_model_service = employee_model_service
+        app.state.workforce_engine = workforce_engine
+        # Start workforce engine in background with timeout
+        asyncio.create_task(_start_workforce_with_timeout(workforce_engine, logger))
+
+        # NEURON TITAN X Inference Pool — shared bounded-concurrency inference workers
+        inference_pool = InferencePool(
+            model_router=model_router,
+            max_concurrent_requests=4,
+            enable_local_fallback=True,
+        )
+        # Start inference pool in background with timeout
+        asyncio.create_task(_start_inference_pool_with_timeout(inference_pool, logger))
+        app.state.inference_pool = inference_pool
+
+        # Audit Logger
+        audit_logger = init_audit_logger()
+        app.state.audit_logger = audit_logger
+
+        startup_duration = asyncio.get_event_loop().time() - startup_start
         logger.info(
             "NEURON backend initialized",
-            extra={"extra_data": {"applied_migrations": applied}},
+            extra={"extra_data": {"applied_migrations": applied, "startup_duration_ms": round(startup_duration * 1000, 1)}},
         )
         try:
             yield
         finally:
             logger.info("Shutting down NEURON backend cleanly")
+            # Graceful shutdown
+            await _graceful_shutdown(app.state, logger)
 
     app = FastAPI(
         title=resolved_settings.app_name,
@@ -362,7 +506,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RateLimitMiddleware, settings=resolved_settings)
     app.add_middleware(CSRFMiddleware)
-    app.add_middleware(WSAuthMiddleware)
+    # WSAuthMiddleware removed - WebSocket authentication handled by route handler
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.allowed_origins,
@@ -370,6 +514,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept", "Authorization", "X-CSRF-Token"],
     )
+
+    # Request ID middleware — adds X-Request-ID to every request for structured logging
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        request.state.request_id = request_id
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
 
     register_exception_handlers(app)
     app.include_router(v1_router)
@@ -380,6 +533,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(company_router)
 
     return app
+
+
+async def _start_workforce_with_timeout(workforce_engine: ConcurrentWorkforceEngine, logger: logging.Logger) -> None:
+    """Start workforce engine with timeout to prevent blocking startup."""
+    try:
+        await asyncio.wait_for(workforce_engine.start(), timeout=10.0)
+        logger.info("Workforce engine started successfully")
+    except asyncio.TimeoutError:
+        logger.warning("Workforce engine startup timed out after 10s - continuing without it")
+    except Exception as exc:
+        logger.error(f"Workforce engine startup failed: {exc}")
+
+
+async def _start_inference_pool_with_timeout(inference_pool: InferencePool, logger: logging.Logger) -> None:
+    """Start inference pool with timeout to prevent blocking startup."""
+    try:
+        await asyncio.wait_for(inference_pool.start(num_workers=4), timeout=15.0)
+        logger.info("Inference pool started successfully")
+    except asyncio.TimeoutError:
+        logger.warning("Inference pool startup timed out after 15s - continuing without it")
+    except Exception as exc:
+        logger.error(f"Inference pool startup failed: {exc}")
+
+
+async def _graceful_shutdown(state: object, logger: logging.Logger) -> None:
+    """Gracefully shutdown background services."""
+    try:
+        workforce_engine = getattr(state, "workforce_engine", None)
+        if workforce_engine:
+            await asyncio.wait_for(workforce_engine.stop(), timeout=5.0)
+    except Exception as exc:
+        logger.warning(f"Workforce engine shutdown error: {exc}")
+
+    try:
+        inference_pool = getattr(state, "inference_pool", None)
+        if inference_pool:
+            await asyncio.wait_for(inference_pool.stop(), timeout=5.0)
+    except Exception as exc:
+        logger.warning(f"Inference pool shutdown error: {exc}")
+
+    try:
+        scheduler = getattr(state, "scheduler", None)
+        if scheduler:
+            await asyncio.wait_for(scheduler.stop(), timeout=5.0)
+    except Exception as exc:
+        logger.warning(f"Scheduler shutdown error: {exc}")
 
 
 app = create_app()
