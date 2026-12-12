@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, LogOut, ShieldCheck, UserCheck, UserPlus } from "lucide-react";
+import { getApiBase } from "@shared/runtimeConfig";
 
-const API_BASE = "http://127.0.0.1:8765/api/v1";
+function getApiBaseUrl(): string {
+  return getApiBase();
+}
 
 export interface AuthUser {
   id: string;
@@ -31,7 +34,8 @@ export function AccountPage() {
 
   const loadSession = useCallback(async () => {
     try {
-      const bootRes = await fetch(`${API_BASE}/admin/bootstrap/status`);
+      const apiBase = getApiBaseUrl();
+      const bootRes = await fetch(`${apiBase}/admin/bootstrap/status`);
       if (bootRes.ok) {
         const boot = await bootRes.json();
         setOwnerInitialized(Boolean(boot.owner_initialized));
@@ -40,7 +44,7 @@ export function AccountPage() {
         setUser(null);
         return;
       }
-      const meRes = await fetch(`${API_BASE}/auth/me`, {
+      const meRes = await fetch(`${apiBase}/auth/me`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (meRes.ok) {
@@ -66,7 +70,7 @@ export function AccountPage() {
     setError(null);
     setMessage(null);
     try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
+      const res = await fetch(`${getApiBaseUrl()}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
@@ -90,7 +94,7 @@ export function AccountPage() {
     setError(null);
     setMessage(null);
     try {
-      const res = await fetch(`${API_BASE}/auth/register`, {
+      const res = await fetch(`${getApiBaseUrl()}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, username, password }),
@@ -113,7 +117,7 @@ export function AccountPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/auth/verify-email`, {
+      const res = await fetch(`${getApiBaseUrl()}/auth/verify-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: verifyToken }),
@@ -136,7 +140,7 @@ export function AccountPage() {
     setError(null);
     setMessage(null);
     try {
-      const res = await fetch(`${API_BASE}/admin/bootstrap/owner`, {
+      const res = await fetch(`${getApiBaseUrl()}/admin/bootstrap/owner`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ setup_token: setupToken, email, username, password }),
@@ -145,7 +149,7 @@ export function AccountPage() {
       if (!res.ok) throw new Error(data.detail || "Owner bootstrap failed");
       setOwnerInitialized(true);
       // Automatically sign in as the newly claimed Owner account
-      const loginRes = await fetch(`${API_BASE}/auth/login`, {
+      const loginRes = await fetch(`${getApiBaseUrl()}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
@@ -174,7 +178,7 @@ export function AccountPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/auth/password-reset/request`, {
+      const res = await fetch(`${getApiBaseUrl()}/auth/password-reset/request`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -194,7 +198,7 @@ export function AccountPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/auth/password-reset/confirm`, {
+      const res = await fetch(`${getApiBaseUrl()}/auth/password-reset/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: resetToken, new_password: password }),
@@ -212,7 +216,7 @@ export function AccountPage() {
 
   async function handleLogout() {
     if (token) {
-      await fetch(`${API_BASE}/auth/logout`, {
+      await fetch(`${getApiBaseUrl()}/auth/logout`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => undefined);

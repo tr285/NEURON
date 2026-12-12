@@ -32,7 +32,16 @@ import type {
   WorldTask,
 } from "./types";
 
-const API_BASE = "http://127.0.0.1:8765/api/v1";
+import { getApiBase, getWsBase } from "@shared/runtimeConfig";
+
+function getApiBaseUrl(): string {
+  return getApiBase();
+}
+
+function getWsUrl(afterSeq = 0): string {
+  const base = getWsBase();
+  return base ? `${base}?after_seq=${afterSeq}` : `ws://127.0.0.1:8765/api/v1/events/ws?after_seq=${afterSeq}`;
+}
 
 export class ApiError extends Error {
   status?: number;
@@ -47,9 +56,10 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit, timeoutMs = 10000): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  const apiBase = getApiBaseUrl();
 
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
+    const response = await fetch(`${apiBase}${path}`, {
       ...init,
       headers: {
         Accept: "application/json",
@@ -80,10 +90,10 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = 10000): 
       throw error;
     }
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new ApiError("Backend request timed out (127.0.0.1:8765)");
+      throw new ApiError(`Backend request timed out (${apiBase})`);
     }
     throw new ApiError(
-      "Unable to reach NEURON backend at http://127.0.0.1:8765"
+      `Unable to reach NEURON backend at ${apiBase}`
     );
   } finally {
     window.clearTimeout(timeout);
@@ -297,7 +307,7 @@ export function fetchReports(projectId?: string): Promise<TechnicalReport[]> {
 }
 
 export function getReportExportUrl(reportId: string, fmt: "markdown" | "html" | "pdf"): string {
-  return `${API_BASE}/reports/${encodeURIComponent(reportId)}/export?fmt=${fmt}`;
+  return `${getApiBaseUrl()}/reports/${encodeURIComponent(reportId)}/export?fmt=${fmt}`;
 }
 
 export function fetchAntigravityStatus(): Promise<AntigravityStatusResponse> {
@@ -367,7 +377,7 @@ export function fetchRecentLiveEvents(afterSeq = 0): Promise<LiveEvent[]> {
 }
 
 export function createEventsWebSocket(afterSeq = 0): WebSocket {
-  return new WebSocket(`ws://127.0.0.1:8765/api/v1/events/ws?after_seq=${afterSeq}`);
+  return new WebSocket(getWsUrl(afterSeq));
 }
 
 export function runProjectMaintenance(projectId: string): Promise<{ id: string; status: string }> {

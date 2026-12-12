@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserX } from "lucide-react";
+import { getApiBase } from "@shared/runtimeConfig";
 
-const API_BASE = "http://127.0.0.1:8765/api/v1";
+function getApiBaseUrl(): string {
+  return getApiBase();
+}
 
 interface AdminUserRow {
   id: string;
@@ -47,7 +50,8 @@ export function AdminPage() {
       return;
     }
     try {
-      const meRes = await fetch(`${API_BASE}/auth/me`, {
+      const apiBase = getApiBaseUrl();
+      const meRes = await fetch(`${apiBase}/auth/me`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!meRes.ok) {
@@ -64,9 +68,9 @@ export function AdminPage() {
       setAuthorized(true);
       const headers = { Authorization: `Bearer ${token}` };
       const [uRes, sRes, lRes] = await Promise.all([
-        fetch(`${API_BASE}/admin/users${search ? `?q=${encodeURIComponent(search)}` : ""}`, { headers }),
-        fetch(`${API_BASE}/admin/stats`, { headers }),
-        fetch(`${API_BASE}/admin/audit-logs?limit=50`, { headers }),
+        fetch(`${apiBase}/admin/users${search ? `?q=${encodeURIComponent(search)}` : ""}`, { headers }),
+        fetch(`${apiBase}/admin/stats`, { headers }),
+        fetch(`${apiBase}/admin/audit-logs?limit=50`, { headers }),
       ]);
       if (uRes.ok) setUsers(await uRes.json());
       if (sRes.ok) setStats(await sRes.json());
@@ -83,7 +87,8 @@ export function AdminPage() {
   async function mutateUser(path: string, method: "POST" | "PUT" | "DELETE", body?: object) {
     if (!token) return;
     setError(null);
-    const res = await fetch(`${API_BASE}${path}`, {
+    const apiBase = getApiBaseUrl();
+    const res = await fetch(`${apiBase}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,

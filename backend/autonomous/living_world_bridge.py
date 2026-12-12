@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
+
+from backend.core.events import EventBus, EventVisibility
 
 
 @dataclass
@@ -42,21 +45,40 @@ class DepartmentActivitySummary:
     last_update: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+@dataclass
+class LivingWorldVisualState:
+    """Complete visual state for Living World 3D frontend.
+    
+    Matches the contract expected by WorkActivityVisual.tsx:
+    - departments: dict with department_id -> activity summary
+    - global: aggregate state
+    """
+    departments: dict[str, DepartmentActivitySummary] = field(default_factory=dict)
+    global_state: dict[str, Any] = field(default_factory=lambda: {
+        "total_active": 0,
+        "total_employees": 0,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
+
+
 class LivingWorldVisualBridge:
     """
     Bridges real autonomous work activity to Living World 3D visualization.
     
     Maintains visual state for the 3D headquarters. Updated via API calls
     when company events occur (task started, completed, etc.).
+    Emits real-time events to EventBus for WebSocket streaming.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, event_bus: EventBus | None = None, user_scope: str = "default") -> None:
         self._activities: dict[str, WorkActivity] = {}
         self._department_summaries: dict[str, DepartmentActivitySummary] = {}
         self._callbacks: list[Callable[[dict[str, Any]], None]] = []
         self._lock = threading.Lock()
         self._running = False
         self._poll_thread: threading.Thread | None = None
+        self._event_bus = event_bus
+        self._user_scope = user_scope
 
         # Initialize department summaries from catalog
         self._init_department_summaries()
@@ -80,7 +102,7 @@ class LivingWorldVisualBridge:
                             floor_number: int, task_title: str) -> None:
         """Record a task started event."""
         activity_type = self._infer_activity_type(task_title, department_id)
-        self._record_activity(
+        activity = self._record_activity(
             employee_id=employee_id,
             employee_name=employee_name,
             department_id=department_id,
@@ -91,17 +113,22 @@ class LivingWorldVisualBridge:
         )
         self._update_dept_summary(department_id, active_delta=1)
         self._notify_callbacks()
+        self._emit_work_activity(activity, "employee_task_started")
+        self._emit_dept_update(department_id)
 
     def record_task_completed(self, employee_id: str, department_id: str, task_id: str, success: bool = True) -> None:
         """Record a task completed event."""
-        self._complete_activity(employee_id, task_id, success)
+        activity = self._complete_activity(employee_id, task_id, success)
         self._update_dept_summary(department_id, active_delta=-1)
         self._notify_callbacks()
+        if activity:
+            self._emit_work_activity(activity, "employee_task_completed")
+            self._emit_dept_update(department_id)
 
     def record_task_waiting_approval(self, employee_id: str, employee_name: str, department_id: str,
                                       floor_number: int, task_title: str) -> None:
         """Record a task waiting for approval."""
-        self._record_activity(
+        activity = self._record_activity(
             employee_id=employee_id,
             employee_name=employee_name,
             department_id=department_id,
@@ -111,6 +138,8 @@ class LivingWorldVisualBridge:
             status="waiting",
         )
         self._notify_callbacks()
+        self._emit_work_activity(activity, "employee_task_waiting_approval")
+        self._emit_dept_update(department_id)
 
     def _infer_activity_type(self, task_title: str, dept_id: str) -> str:
         """Infer activity type from task title and department."""
@@ -151,8 +180,8 @@ class LivingWorldVisualBridge:
         return dept_activities.get(dept_id, "working")
 
     def _record_activity(self, employee_id: str, employee_name: str, department_id: str,
-                         floor_number: int, activity_type: str, description: str, status: str) -> None:
-        """Record a new work activity."""
+                         floor_number: int, activity_type: str, description: str, status: str) -> WorkActivity:
+        """Record a new work activity and return it for event emission."""
         activity = WorkActivity(
             activity_id=f"act-{employee_id}-{int(time.time() * 1000)}",
             employee_id=employee_id,
@@ -173,6 +202,8 @@ class LivingWorldVisualBridge:
             if len(summary.activities) > 50:
                 summary.activities = summary.activities[-50:]
             summary.last_update = datetime.now(timezone.utc).isoformat()
+        
+        return activity
 
     def _complete_activity(self, employee_id: str, task_id: str, success: bool) -> None:
         """Mark activity as completed."""
@@ -197,6 +228,7 @@ class LivingWorldVisualBridge:
                 self._department_summaries[dept_id].build_status = status
                 self._department_summaries[dept_id].last_update = datetime.now(timezone.utc).isoformat()
         self._notify_callbacks()
+        self._emit_dept_update(dept_id)
 
     def update_test_status(self, dept_id: str, status: str) -> None:
         """Update test status for department."""
@@ -234,6 +266,64 @@ class LivingWorldVisualBridge:
                 callback(state)
             except Exception:
                 pass
+
+    def _emit_work_activity(self, activity: WorkActivity, event_type: str) -> None:
+        """Emit work activity event to EventBus for WebSocket streaming."""
+        if not self._event_bus:
+            return
+        try:
+            self._event_bus.emit(
+                event_type=event_type,
+                source_entity=activity.employee_id,
+                target_entity=activity.department_id,
+                operation_status="active" if activity.status == "active" else activity.status,
+                metadata={
+                    "activity_id": activity.activity_id,
+                    "employee_id": activity.employee_id,
+                    "employee_name": activity.employee_name,
+                    "department_id": activity.department_id,
+                    "floor_number": activity.floor_number,
+                    "activity_type": activity.activity_type,
+                    "description": activity.description,
+                    "progress": activity.progress,
+                    "status": activity.status,
+                    "tools_used": activity.tools_used,
+                    "artifacts": activity.artifacts,
+                    "start_time": activity.start_time,
+                    "end_time": activity.end_time,
+                },
+                visibility=EventVisibility.USER,
+                user_scope=self._user_scope,
+            )
+        except Exception:
+            pass
+
+    def _emit_dept_update(self, dept_id: str) -> None:
+        """Emit department update event to EventBus."""
+        if not self._event_bus or dept_id not in self._department_summaries:
+            return
+        try:
+            summary = self._department_summaries[dept_id]
+            self._event_bus.emit(
+                event_type="company_department_activity_update",
+                source_entity=dept_id,
+                operation_status="updated",
+                metadata={
+                    "department_id": dept_id,
+                    "floor_number": summary.floor_number,
+                    "active_employees": summary.active_employees,
+                    "total_employees": summary.total_employees,
+                    "build_status": summary.build_status,
+                    "test_status": summary.test_status,
+                    "deploy_status": summary.deploy_status,
+                    "security_alerts": summary.security_alerts,
+                    "last_update": summary.last_update,
+                },
+                visibility=EventVisibility.USER,
+                user_scope=self._user_scope,
+            )
+        except Exception:
+            pass
 
     def get_visual_state(self) -> dict[str, Any]:
         """Get current visual state for 3D rendering."""

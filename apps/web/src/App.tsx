@@ -13,6 +13,7 @@ import {
   Terminal,
   UserPlus,
 } from "lucide-react";
+import { getApiBase } from "../../shared/runtimeConfig";
 
 type PageId =
   | "home"
@@ -28,7 +29,7 @@ type PageId =
   | "forgot"
   | "account";
 
-const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8765/api/v1";
+const API_BASE = getApiBase();
 
 interface PublicUser {
   id: string;

@@ -1,15 +1,27 @@
 """Verification Gate for NEURON TITAN X employee tasks.
 
 Enforces: an employee must NOT report a task as completed unless verified.
+Runs real verification commands (pytest, tsc, build, lint) and attaches real exit codes/artifacts.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+
+class ProjectType(str, Enum):
+    """Detected project types for auto-verification."""
+    PYTHON = "python"
+    TYPESCRIPT = "typescript"
+    JAVASCRIPT = "javascript"
+    RUST = "rust"
+    GO = "go"
+    UNKNOWN = "unknown"
 
 
 class GateVerdict(str, Enum):
@@ -63,10 +75,69 @@ class VerificationGateResult:
 
 
 class VerificationGate:
-    """Verifies employee deliverables before they can be marked complete."""
+    """Verifies employee deliverables before they can be marked complete.
+    
+    Runs real verification commands (pytest, tsc, build, lint) and attaches 
+    real exit codes, stdout, stderr, and artifacts.
+    """
+
+    # Default verification commands per project type
+    VERIFICATION_COMMANDS: dict[ProjectType, list[str]] = {
+        ProjectType.PYTHON: [
+            "python -m pytest -x -v --tb=short 2>&1 | head -100",
+            "python -m ruff check . 2>&1 | head -50",
+            "python -m mypy --strict . 2>&1 | head -50",
+        ],
+        ProjectType.TYPESCRIPT: [
+            "npm run build 2>&1 | head -100",
+            "npx tsc --noEmit 2>&1 | head -50",
+            "npm run lint 2>&1 | head -50",
+        ],
+        ProjectType.JAVASCRIPT: [
+            "npm run build 2>&1 | head -100",
+            "npm run lint 2>&1 | head -50",
+        ],
+        ProjectType.RUST: [
+            "cargo build 2>&1 | head -100",
+            "cargo test 2>&1 | head -100",
+            "cargo clippy 2>&1 | head -50",
+        ],
+        ProjectType.GO: [
+            "go build ./... 2>&1 | head -100",
+            "go test ./... 2>&1 | head -100",
+            "go vet ./... 2>&1 | head -50",
+        ],
+    }
 
     def __init__(self) -> None:
         self._results: dict[str, VerificationGateResult] = {}
+
+    def detect_project_type(self, repo_root: str) -> ProjectType:
+        """Detect project type from repository files."""
+        root = Path(repo_root)
+        if (root / "pyproject.toml").exists() or (root / "requirements.txt").exists() or list(root.rglob("*.py"))[:1]:
+            return ProjectType.PYTHON
+        if (root / "package.json").exists():
+            pkg = {}
+            try:
+                pkg = json.loads((root / "package.json").read_text())
+            except Exception:
+                pass
+            deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+            if "typescript" in deps or "@types/node" in deps or list(root.rglob("*.ts"))[:1]:
+                return ProjectType.TYPESCRIPT
+            return ProjectType.JAVASCRIPT
+        if (root / "Cargo.toml").exists():
+            return ProjectType.RUST
+        if (root / "go.mod").exists():
+            return ProjectType.GO
+        return ProjectType.UNKNOWN
+
+    def get_verification_commands(self, repo_root: str, project_type: ProjectType | None = None) -> list[str]:
+        """Get verification commands for a project type."""
+        if project_type is None:
+            project_type = self.detect_project_type(repo_root)
+        return self.VERIFICATION_COMMANDS.get(project_type, [])
 
     def verify(
         self,
@@ -78,7 +149,22 @@ class VerificationGate:
         files_to_check: list[str] | None = None,
         commands_to_run: list[str] | None = None,
         repo_root: str | None = None,
+        project_type: ProjectType | None = None,
+        auto_verify: bool = True,
     ) -> VerificationGateResult:
+        """Verify employee deliverable with real command execution.
+        
+        Args:
+            task_id: Task identifier
+            employee_id: Employee who completed the task
+            deliverable: The deliverable text/markdown
+            acceptance_criteria: List of criteria that must be addressed
+            files_to_check: Files that should exist
+            commands_to_run: Explicit commands to run (overrides auto-verify)
+            repo_root: Repository root for command execution
+            project_type: Project type for auto-verification
+            auto_verify: If True and no commands provided, auto-detect and run verification
+        """
         started = time.perf_counter()
         checks: list[VerificationResult] = []
 
@@ -90,8 +176,14 @@ class VerificationGate:
             for fpath in files_to_check:
                 checks.append(self._check_file_exists(fpath))
 
-        if commands_to_run and repo_root:
-            for cmd in commands_to_run:
+        # Determine commands to run
+        final_commands = commands_to_run or []
+        if auto_verify and not final_commands and repo_root:
+            detected_type = project_type or self.detect_project_type(repo_root)
+            final_commands = self.get_verification_commands(repo_root, detected_type)
+
+        if final_commands and repo_root:
+            for cmd in final_commands:
                 checks.append(self._run_command(cmd, repo_root))
 
         failed = [c for c in checks if c.verdict == GateVerdict.FAIL]

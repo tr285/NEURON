@@ -152,7 +152,7 @@ def generate_unified_diff(file_path: str, before: str, after: str) -> str:
 class FilePatchEngine:
     """Applies, tracks, previews, and rolls back multi-file workspace patches."""
 
-    def __init__(self, db_manager: DatabaseManager) -> None:
+    def __init__(self, db_manager: DatabaseManager | None = None) -> None:
         self.db_manager = db_manager
 
     def _validate_target(self, workspace_root: Path, rel_path: str) -> Path:
@@ -260,28 +260,29 @@ class FilePatchEngine:
                 target.unlink()
 
             patch_id = str(uuid.uuid4())
-            with self.db_manager.transaction() as conn:
-                conn.execute(
-                    """
-                    INSERT INTO coding_task_patches (
-                        id, task_id, file_path, action, new_path, unified_diff,
-                        before_content, after_content, before_hash, after_hash, applied, rolled_back
+            if self.db_manager:
+                with self.db_manager.transaction() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO coding_task_patches (
+                            id, task_id, file_path, action, new_path, unified_diff,
+                            before_content, after_content, before_hash, after_hash, applied, rolled_back
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0);
+                        """,
+                        (
+                            patch_id,
+                            task_id,
+                            op.file_path,
+                            op.action,
+                            op.new_path,
+                            prev["unified_diff"],
+                            prev["before"],
+                            prev["after"],
+                            _sha256(prev["before"]),
+                            _sha256(prev["after"]),
+                        ),
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0);
-                    """,
-                    (
-                        patch_id,
-                        task_id,
-                        op.file_path,
-                        op.action,
-                        op.new_path,
-                        prev["unified_diff"],
-                        prev["before"],
-                        prev["after"],
-                        _sha256(prev["before"]),
-                        _sha256(prev["after"]),
-                    ),
-                )
             records.append(
                 {
                     "id": patch_id,
@@ -296,6 +297,8 @@ class FilePatchEngine:
 
     def rollback_task_patches(self, task_id: str, workspace_root: Path) -> list[str]:
         """Roll back all applied patches for a task in reverse order."""
+        if not self.db_manager:
+            return []
         with self.db_manager.connection() as conn:
             rows = conn.execute(
                 """
@@ -332,6 +335,8 @@ class FilePatchEngine:
         return reverted
 
     def list_task_patches(self, task_id: str) -> list[dict[str, Any]]:
+        if not self.db_manager:
+            return []
         with self.db_manager.connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM coding_task_patches WHERE task_id = ? ORDER BY rowid ASC;",

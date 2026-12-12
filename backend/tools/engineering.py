@@ -5,12 +5,15 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from backend.tools.registry import BaseTool, ToolResult, tool_registry
+from backend.coding.patch_engine import FilePatchEngine
+from backend.coding.git_engine import GitManagementEngine
 
 
 class RepoSearchTool(BaseTool):
@@ -464,6 +467,626 @@ class TestRunnerTool(BaseTool):
         return result
 
 
+class ReadFileTool(BaseTool):
+    """Read file content with project boundary protection."""
+
+    name = "read_file"
+    description = "Read a file's content from the project workspace"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "file_path": {"type": "string", "description": "Relative path to file from project root"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "encoding": {"type": "string", "default": "utf-8", "description": "File encoding"},
+        },
+        "required": ["file_path", "project_id"],
+    }
+    required_permissions = ["repo_read"]
+
+    def execute(self, **kwargs) -> ToolResult:
+        file_path = kwargs.get("file_path", "")
+        project_id = kwargs.get("project_id", "")
+        encoding = kwargs.get("encoding", "utf-8")
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            full_path = (Path(self.project_root) / project_id / file_path).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            # Security: Ensure file is within project root
+            if not str(full_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if not full_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"File not found: {file_path}",
+                )
+
+            if not full_path.is_file():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"Not a file: {file_path}",
+                )
+
+            content = full_path.read_text(encoding=encoding, errors="replace")
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=True,
+                output={"content": content, "path": file_path, "size": len(content)},
+                metadata={"project_id": project_id},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
+class WriteFileTool(BaseTool):
+    """Create a new file with content."""
+
+    name = "write_file"
+    description = "Create a new file with the given content"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "file_path": {"type": "string", "description": "Relative path to file from project root"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "content": {"type": "string", "description": "File content"},
+            "encoding": {"type": "string", "default": "utf-8", "description": "File encoding"},
+        },
+        "required": ["file_path", "project_id", "content"],
+    }
+    required_permissions = ["repo_write"]
+
+    def execute(self, **kwargs) -> ToolResult:
+        file_path = kwargs.get("file_path", "")
+        project_id = kwargs.get("project_id", "")
+        content = kwargs.get("content", "")
+        encoding = kwargs.get("encoding", "utf-8")
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            full_path = (Path(self.project_root) / project_id / file_path).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            if not str(full_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if full_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"File already exists: {file_path} (use edit_file to modify)",
+                )
+
+            # Create parent directories
+            full_path.parent.mkdir(parents=True, exist_ok=True)
+            full_path.write_text(content, encoding=encoding)
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=True,
+                output={"path": file_path, "size": len(content), "created": True},
+                metadata={"project_id": project_id},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
+class EditFileTool(BaseTool):
+    """Apply a unified diff patch to an existing file."""
+
+    name = "edit_file"
+    description = "Apply a unified diff patch to modify an existing file"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "file_path": {"type": "string", "description": "Relative path to file from project root"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "unified_diff": {"type": "string", "description": "Unified diff patch to apply"},
+            "create_backup": {"type": "boolean", "default": True, "description": "Create backup before editing"},
+        },
+        "required": ["file_path", "project_id", "unified_diff"],
+    }
+    required_permissions = ["repo_write"]
+
+    def __init__(self, sandbox_executor=None, project_root=None, db_manager=None):
+        super().__init__(sandbox_executor, project_root)
+        self.db_manager = db_manager
+        self.patch_engine = FilePatchEngine(db_manager) if db_manager else FilePatchEngine(None)
+
+    def execute(self, **kwargs) -> ToolResult:
+        file_path = kwargs.get("file_path", "")
+        project_id = kwargs.get("project_id", "")
+        unified_diff = kwargs.get("unified_diff", "")
+        create_backup = kwargs.get("create_backup", True)
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            full_path = (Path(self.project_root) / project_id / file_path).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            if not str(full_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if not full_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"File not found: {file_path}",
+                )
+
+            # Apply patch using FilePatchEngine
+            result = self.patch_engine.apply_patch(
+                file_path=str(full_path),
+                unified_diff=unified_diff,
+                create_backup=create_backup,
+            )
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=result.success,
+                output={
+                    "path": file_path,
+                    "changes": result.changes,
+                    "backup_path": result.backup_path,
+                },
+                error=result.error,
+                metadata={"project_id": project_id},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
+class DeleteFileTool(BaseTool):
+    """Delete a file from the project."""
+
+    name = "delete_file"
+    description = "Delete a file from the project workspace"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "file_path": {"type": "string", "description": "Relative path to file from project root"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "force": {"type": "boolean", "default": False, "description": "Force delete non-empty directories"},
+        },
+        "required": ["file_path", "project_id"],
+    }
+    required_permissions = ["repo_write"]
+
+    def execute(self, **kwargs) -> ToolResult:
+        file_path = kwargs.get("file_path", "")
+        project_id = kwargs.get("project_id", "")
+        force = kwargs.get("force", False)
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            full_path = (Path(self.project_root) / project_id / file_path).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            if not str(full_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if not full_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"File not found: {file_path}",
+                )
+
+            if full_path.is_dir():
+                if force:
+                    import shutil
+                    shutil.rmtree(full_path)
+                else:
+                    return ToolResult(
+                        tool_id=self.name,
+                        tool_name=self.name,
+                        success=False,
+                        error=f"Cannot delete directory without force=true: {file_path}",
+                    )
+            else:
+                full_path.unlink()
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=True,
+                output={"path": file_path, "deleted": True},
+                metadata={"project_id": project_id},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
+class ListFilesTool(BaseTool):
+    """List files in a directory tree."""
+
+    name = "list_files"
+    description = "List files and directories in the project workspace"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "directory": {"type": "string", "default": ".", "description": "Directory to list (relative to project root)"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "recursive": {"type": "boolean", "default": True, "description": "List recursively"},
+            "pattern": {"type": "string", "description": "Glob pattern to filter (e.g., '*.py', '**/*.ts')"},
+            "max_depth": {"type": "integer", "default": 10, "description": "Maximum recursion depth"},
+        },
+        "required": ["project_id"],
+    }
+    required_permissions = ["repo_read"]
+
+    def execute(self, **kwargs) -> ToolResult:
+        directory = kwargs.get("directory", ".")
+        project_id = kwargs.get("project_id", "")
+        recursive = kwargs.get("recursive", True)
+        pattern = kwargs.get("pattern")
+        max_depth = kwargs.get("max_depth", 10)
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            full_path = (Path(self.project_root) / project_id / directory).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            if not str(full_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if not full_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"Directory not found: {directory}",
+                )
+
+            files = []
+            if recursive:
+                for item in full_path.rglob(pattern or "*"):
+                    if max_depth and len(item.relative_to(full_path).parts) > max_depth:
+                        continue
+                    rel = item.relative_to(project_root / project_id)
+                    files.append({
+                        "path": str(rel),
+                        "name": item.name,
+                        "is_dir": item.is_dir(),
+                        "size": item.stat().st_size if item.is_file() else None,
+                        "modified": item.stat().st_mtime,
+                    })
+            else:
+                for item in full_path.iterdir():
+                    rel = item.relative_to(project_root / project_id)
+                    files.append({
+                        "path": str(rel),
+                        "name": item.name,
+                        "is_dir": item.is_dir(),
+                        "size": item.stat().st_size if item.is_file() else None,
+                        "modified": item.stat().st_mtime,
+                    })
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=True,
+                output={"files": files, "count": len(files)},
+                metadata={"project_id": project_id, "directory": directory},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
+class GrepSearchTool(BaseTool):
+    """Search for patterns in files using regex."""
+
+    name = "grep_search"
+    description = "Search for regex patterns in project files"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "Regex pattern to search for"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "file_pattern": {"type": "string", "description": "File pattern filter (e.g., '*.py', '*.ts')"},
+            "case_sensitive": {"type": "boolean", "default": True, "description": "Case sensitive search"},
+            "max_results": {"type": "integer", "default": 100, "description": "Maximum results"},
+        },
+        "required": ["pattern", "project_id"],
+    }
+    required_permissions = ["repo_read"]
+
+    def execute(self, **kwargs) -> ToolResult:
+        pattern = kwargs.get("pattern", "")
+        project_id = kwargs.get("project_id", "")
+        file_pattern = kwargs.get("file_pattern")
+        case_sensitive = kwargs.get("case_sensitive", True)
+        max_results = kwargs.get("max_results", 100)
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            project_path = (Path(self.project_root) / project_id).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            if not str(project_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if not project_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"Project not found: {project_id}",
+                )
+
+            flags = 0 if case_sensitive else re.IGNORECASE
+            regex = re.compile(pattern, flags)
+
+            matches = []
+            count = 0
+
+            # Find files to search
+            search_files = project_path.rglob(file_pattern) if file_pattern else project_path.rglob("*")
+
+            for file_path in search_files:
+                if count >= max_results:
+                    break
+                if not file_path.is_file():
+                    continue
+                try:
+                    content = file_path.read_text(encoding="utf-8", errors="replace")
+                    for i, line in enumerate(content.splitlines(), 1):
+                        if regex.search(line):
+                            rel = file_path.relative_to(project_root / project_id)
+                            matches.append({
+                                "file": str(rel),
+                                "line": i,
+                                "content": line[:200],
+                                "match": regex.search(line).group() if regex.search(line) else None,
+                            })
+                            count += 1
+                            if count >= max_results:
+                                break
+                except Exception:
+                    continue
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=True,
+                output={"matches": matches, "count": len(matches)},
+                metadata={"project_id": project_id, "pattern": pattern},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
+class GitOpsTool(BaseTool):
+    """Git operations: status, diff, commit, branch, log."""
+
+    name = "git_ops"
+    description = "Execute Git operations in the project workspace"
+    parameters_schema = {
+        "type": "object",
+        "properties": {
+            "operation": {"type": "string", "enum": ["status", "diff", "commit", "branch", "log", "checkout", "push", "pull"], "description": "Git operation to perform"},
+            "project_id": {"type": "string", "description": "Project ID"},
+            "message": {"type": "string", "description": "Commit message (for commit operation)"},
+            "branch_name": {"type": "string", "description": "Branch name (for checkout/branch operations)"},
+            "file_paths": {"type": "array", "items": {"type": "string"}, "description": "Files to stage (for commit)"},
+            "args": {"type": "string", "description": "Additional git arguments"},
+        },
+        "required": ["operation", "project_id"],
+    }
+    required_permissions = ["repo_write", "git_ops"]
+
+    def __init__(self, sandbox_executor=None, project_root=None):
+        super().__init__(sandbox_executor, project_root)
+        self.git_engine = GitManagementEngine()
+
+    def execute(self, **kwargs) -> ToolResult:
+        operation = kwargs.get("operation", "")
+        project_id = kwargs.get("project_id", "")
+        message = kwargs.get("message", "")
+        branch_name = kwargs.get("branch_name", "")
+        file_paths = kwargs.get("file_paths", [])
+        args = kwargs.get("args", "")
+
+        if not self.project_root:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error="Project root not configured",
+            )
+
+        try:
+            project_path = (Path(self.project_root) / project_id).resolve()
+            project_root = Path(self.project_root).resolve()
+
+            if not str(project_path).startswith(str(project_root)):
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error="Path traversal attempt blocked",
+                )
+
+            if not project_path.exists():
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"Project not found: {project_id}",
+                )
+
+            if operation == "status":
+                result = self.git_engine.get_status(str(project_path))
+            elif operation == "diff":
+                result = self.git_engine.get_diff(str(project_path), file_paths)
+            elif operation == "commit":
+                if not message:
+                    return ToolResult(
+                        tool_id=self.name,
+                        tool_name=self.name,
+                        success=False,
+                        error="Commit message required",
+                    )
+                result = self.git_engine.commit(str(project_path), message, file_paths)
+            elif operation == "branch":
+                if branch_name:
+                    result = self.git_engine.create_branch(str(project_path), branch_name)
+                else:
+                    result = self.git_engine.list_branches(str(project_path))
+            elif operation == "log":
+                result = self.git_engine.get_log(str(project_path), limit=20)
+            elif operation == "checkout":
+                if not branch_name:
+                    return ToolResult(
+                        tool_id=self.name,
+                        tool_name=self.name,
+                        success=False,
+                        error="Branch name required for checkout",
+                    )
+                result = self.git_engine.checkout(str(project_path), branch_name)
+            elif operation == "push":
+                result = self.git_engine.push(str(project_path), branch_name)
+            elif operation == "pull":
+                result = self.git_engine.pull(str(project_path))
+            else:
+                return ToolResult(
+                    tool_id=self.name,
+                    tool_name=self.name,
+                    success=False,
+                    error=f"Unknown operation: {operation}",
+                )
+
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=result.success,
+                output=result.output,
+                error=result.error,
+                metadata={"project_id": project_id, "operation": operation},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_id=self.name,
+                tool_name=self.name,
+                success=False,
+                error=str(e),
+            )
+
+
 # Register core tools
 def register_core_tools(sandbox_executor=None, project_root=None, indexing_pipeline=None):
     """Register all core engineering tools."""
@@ -486,4 +1109,39 @@ def register_core_tools(sandbox_executor=None, project_root=None, indexing_pipel
         TestRunnerTool(sandbox_executor, project_root),
         departments=["dept-qa", "dept-engineering"],
         skills=["test_runner", "regression_testing", "api_verification"],
+    )
+    tool_registry.register(
+        ReadFileTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-ai-research", "dept-data", "dept-operations", "dept-qa", "dept-security"],
+        skills=["file_read"],
+    )
+    tool_registry.register(
+        WriteFileTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-ai-research", "dept-operations", "dept-product-design"],
+        skills=["file_write"],
+    )
+    tool_registry.register(
+        EditFileTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-ai-research", "dept-operations", "dept-product-design"],
+        skills=["file_edit"],
+    )
+    tool_registry.register(
+        DeleteFileTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-operations"],
+        skills=["file_delete"],
+    )
+    tool_registry.register(
+        ListFilesTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-ai-research", "dept-data", "dept-operations", "dept-qa", "dept-security"],
+        skills=["file_list"],
+    )
+    tool_registry.register(
+        GrepSearchTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-ai-research", "dept-data", "dept-operations", "dept-qa", "dept-security"],
+        skills=["grep_search"],
+    )
+    tool_registry.register(
+        GitOpsTool(sandbox_executor, project_root),
+        departments=["dept-engineering", "dept-operations"],
+        skills=["git_status", "git_diff", "git_commit", "git_branch", "git_log"],
     )

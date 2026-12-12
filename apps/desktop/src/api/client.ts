@@ -1,4 +1,8 @@
-export const API_BASE_URL = "http://127.0.0.1:8765/api/v1";
+import { getApiBase } from "@shared/runtimeConfig";
+
+export function getApiBaseUrl(): string {
+  return getApiBase();
+}
 
 export interface DatabaseHealth {
   connected: boolean;
@@ -71,8 +75,9 @@ export class ApiClientError extends Error {
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
+  const apiBase = getApiBaseUrl();
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${apiBase}${path}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",
@@ -82,7 +87,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch (err) {
     throw new ApiClientError(
-      err instanceof Error ? err.message : "Unable to reach NEURON backend on 127.0.0.1:8765"
+      err instanceof Error ? err.message : `Unable to reach NEURON backend on ${apiBase}`
     );
   }
 

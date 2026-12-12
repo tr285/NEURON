@@ -734,18 +734,18 @@ def get_living_world_activity(
     authorization: str | None = Header(default=None),
     neuron_session: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Get real-time work activity for Living World 3D visualization."""
+    """Get real-time work activity for Living World 3D visualization.
+    
+    Requires living_world_bridge to be initialized. No simulated fallback.
+    """
     scope = _resolve_user_scope(request, authorization, neuron_session)
     bridge = getattr(request.app.state, "living_world_bridge", None)
     if bridge:
         return bridge.get_visual_state()
 
-    # Fallback to simulated data
-    from backend.company.catalog import COMPANY_DEPARTMENTS
-    from backend.autonomous.living_world_bridge import get_simulated_activity
-
-    depts = request.app.state.company_registry.list_departments(user_scope=scope)
-    return get_simulated_activity(depts)
+    # No simulated fallback - bridge must be initialized
+    from backend.autonomous.living_world_bridge import LivingWorldVisualState
+    return LivingWorldVisualState(departments={}, global_state={"total_active": 0, "total_employees": 0, "timestamp": ""})
 
 
 @router.get("/living-world/floor/{floor_number}")
@@ -755,28 +755,19 @@ def get_living_world_floor_activity(
     authorization: str | None = Header(default=None),
     neuron_session: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Get activity for a specific floor."""
+    """Get activity for a specific floor.
+    
+    Requires living_world_bridge to be initialized. No simulated fallback.
+    """
     scope = _resolve_user_scope(request, authorization, neuron_session)
     bridge = getattr(request.app.state, "living_world_bridge", None)
     if bridge:
         return bridge.get_floor_activity(floor_number)
 
-    from backend.company.catalog import COMPANY_DEPARTMENTS
-    depts = request.app.state.company_registry.list_departments(user_scope=scope)
-    floor_depts = [d for d in depts if d.get("floor_number") == floor_number]
-    from backend.autonomous.living_world_bridge import get_simulated_activity
-    simulated = get_simulated_activity(floor_depts)
+    # No simulated fallback - bridge must be initialized
     return {
         "floor_number": floor_number,
-        "departments": {k: {
-            "department_id": k,
-            "active_employees": v["active_employees"],
-            "total_employees": v["total_employees"],
-            "build_status": v["build_status"],
-            "test_status": v["test_status"],
-            "deploy_status": v["deploy_status"],
-            "security_alerts": v["security_alerts"],
-        } for k, v in simulated.items()},
+        "departments": {},
     }
 
 

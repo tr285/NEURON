@@ -113,5 +113,61 @@ class ToolRegistry:
         }
 
 
+    def execute(self, tool_name: str, employee_id: str, tools_allowlist: list[str], **kwargs) -> ToolResult:
+        """Execute a tool with allowlist enforcement.
+        
+        Args:
+            tool_name: Name of the tool to execute
+            employee_id: ID of the employee requesting execution
+            tools_allowlist: List of tool names the employee is allowed to use
+            **kwargs: Parameters to pass to the tool
+            
+        Returns:
+            ToolResult from the tool execution, or error if not allowed
+        """
+        # Check allowlist
+        if tool_name not in tools_allowlist:
+            return ToolResult(
+                tool_id=f"deny-{uuid.uuid4().hex[:8]}",
+                tool_name=tool_name,
+                success=False,
+                error=f"Tool '{tool_name}' not in employee's allowlist. Allowed: {tools_allowlist}",
+                metadata={"employee_id": employee_id, "denied": True, "allowlist": tools_allowlist},
+            )
+
+        tool = self.get(tool_name)
+        if not tool:
+            return ToolResult(
+                tool_id=f"err-{uuid.uuid4().hex[:8]}",
+                tool_name=tool_name,
+                success=False,
+                error=f"Tool '{tool_name}' not found in registry",
+                metadata={"employee_id": employee_id},
+            )
+
+        # Validate parameters
+        valid, error = tool.validate_params(kwargs)
+        if not valid:
+            return ToolResult(
+                tool_id=f"val-{uuid.uuid4().hex[:8]}",
+                tool_name=tool_name,
+                success=False,
+                error=f"Parameter validation failed: {error}",
+                metadata={"employee_id": employee_id},
+            )
+
+        # Execute the tool
+        try:
+            return tool.execute(**kwargs)
+        except Exception as e:
+            return ToolResult(
+                tool_id=f"exec-{uuid.uuid4().hex[:8]}",
+                tool_name=tool_name,
+                success=False,
+                error=f"Tool execution failed: {e}",
+                metadata={"employee_id": employee_id},
+            )
+
+
 # Global registry instance
 tool_registry = ToolRegistry()

@@ -32,6 +32,10 @@ dev = [
     "types-psutil",
 ]
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*", "database*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
